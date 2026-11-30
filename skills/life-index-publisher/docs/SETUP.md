@@ -21,6 +21,10 @@ references inside workflows 11/12/13 after import.)
 - Workflow 13, Threads HTTP nodes -> your Threads access token credential.
   (Credential JSON shape: {"name": "access_token", "value": "<long-lived token>"}.)
 - Workflow 12 webhook -> keep it POST-only; protect the review URL.
+- Workflow 13 also has a "Discord — post preview" HTTP node that posts a preview
+  message to your own Discord channel. Its Authorization header is a placeholder
+  `Bot $DISCORD_BOT_TOKEN` — replace with your Discord bot token, or delete the
+  node entirely if you don't want Discord previews.
 
 ## 4. Understand the safety gates
 - New rows are born with publish_locked=1; the publisher only considers
