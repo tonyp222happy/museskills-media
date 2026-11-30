@@ -1,0 +1,931 @@
+{
+ "name": "Life Index — publisher (gated by publish_locked)",
+ "nodes": [
+  {
+   "id": "a11e0000-1dea-4000-8000-n305305107120",
+   "name": "Note — publisher",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -360,
+    -120
+   ],
+   "parameters": {
+    "content": "# Life Index — publisher (gated by publish_locked)\n\nEvery Monday and Thursday at 12:00 Asia/Hong_Kong: reads `life_index_publish_queue`, takes AT MOST ONE row with `queue_state=\"ready_to_publish\"` AND `publish_locked=false` AND `publish_attempted=false`, in `source_id` order. Splits approved_text 【Facebook】/【Threads】 into the matching channel and posts.\n\nFacebook Page id 1151816681346013 (人生指數計劃). Threads user id is the /me id for @lifeindex_plan. Credentials stay in \"Facebook Page access token (TODO: replace)\" and \"Threads access token (TODO: replace)\" — do not paste tokens into nodes.\n\n## Queue rules\n- Already-published inventory (post01, post02) is stored as queue_state=published, publish_locked=true, publish_attempted=true so it cannot be reposted.\n- The n8n intake row REAL_20261118_split_bill_aa stays held_disabled and locked; it is not numbered inventory.\n- On success: queue_state becomes published and the row re-locks.\n- Row is marked publish_attempted=true BEFORE the API call; failed calls do NOT auto-retry. Partial failure: do not just flip publish_attempted back.\n"
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n461460285460",
+   "name": "Schedule publish queue check",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    560,
+    300
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 12 * * 1,4"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n571018242552",
+   "name": "List publishable rows",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    780,
+    300
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "returnAll": true,
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": []
+    },
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    }
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n022025036326",
+   "name": "Pick first publishable",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1000,
+    300
+   ],
+   "parameters": {
+    "jsCode": "// gate: only publish unlocked ready rows; one item per tick; inventory order by source_id\nconst rows = $input.all().map(i => i.json);\nconst out = rows.filter(r =>\n  r.queue_state === 'ready_to_publish' &&\n  r.publish_locked === false &&\n  r.publish_attempted === false &&\n  String(r.channels || '').trim() &&\n  String(r.approved_text || '').trim()\n).sort((a, b) => String(a.source_id).localeCompare(String(b.source_id), 'en', { numeric: true }));\nif (!out.length) return [];\nreturn [{ json: out[0] }];\n"
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n208621417930",
+   "name": "Lock & mark attempted",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1220,
+    300
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "publish_attempted": true
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_attempted",
+       "displayName": "publish_attempted",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n350536086092",
+   "name": "Parse approved payload",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1440,
+    300
+   ],
+   "parameters": {
+    "jsCode": "const locked = ($('Lock & mark attempted').first() || {}).json || {};\nconst rows = $('List publishable rows').all().map(i => i.json);\nlet row = rows.find(r => r.source_id === locked.source_id);\nif (!row) {\n  const ready = rows.filter(r => r.queue_state === 'ready_to_publish' && r.publish_locked === false && r.publish_attempted === true);\n  row = ready.length === 1 ? ready[0] : null;\n}\nif (!row) return [];\nconst IMAGE_MAP = {\"post04\":\"https://raw.githubusercontent.com/tonyp222happy/museskills-media/main/post04_hero.png\"};\nconst VIDEO_MAP = { post_video_demo: \"https://raw.githubusercontent.com/tonyp222happy/museskills-media/main/th_try2_916_cap.mp4\" };\n\nconst text = String(row.approved_text || '');\nconst mFb = text.match(/\\u3010Facebook\\u3011([\\s\\S]*?)(\\u3010Threads\\u3011|$)/i);\nconst mTh = text.match(/\\u3010Threads\\u3011([\\s\\S]*)$/i);\nreturn [{ json: {\n  source_id: row.source_id,\n  draft_version: row.draft_version,\n  draft_hash: row.draft_hash,\n  channels: String(row.channels || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean),\n  facebook_text: ((mFb && mFb[1]) || '').trim(),\n  threads_text: ((mTh && mTh[1]) || '').trim(),\n  image_url: row.image_url || IMAGE_MAP[row.source_id] || null,\n  video_url: row.video_url || VIDEO_MAP[row.source_id] || null,\n} }];"
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n995790540462",
+   "name": "Build Facebook payload",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1660,
+    180
+   ],
+   "parameters": {
+    "jsCode": "const p = $('Parse approved payload').first().json;\nif (!(p.channels || []).includes('facebook') || !p.facebook_text) return [];\nreturn [{ json: Object.assign({}, p, { publish_text: p.facebook_text }) }];"
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n205837867152",
+   "name": "Facebook Graph API — publish feed",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2100,
+    180
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://graph.facebook.com/v23.0/1151816681346013/feed",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ message: $json.publish_text }) }}",
+    "options": {}
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n245236194563",
+   "name": "Build Threads payload",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1660,
+    440
+   ],
+   "parameters": {
+    "jsCode": "const p = $('Parse approved payload').first().json;\nif (!(p.channels || []).includes('threads') || !p.threads_text) return [];\nreturn [{ json: Object.assign({}, p, { publish_text: p.threads_text }) }];"
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n537550206022",
+   "name": "Threads API — create container",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1880,
+    440
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://graph.threads.net/v1.0/29103928885943800/threads",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.image_url ? { media_type: 'IMAGE', image_url: $json.image_url, text: $json.publish_text } : { media_type: 'TEXT', text: $json.publish_text }) }}",
+    "options": {}
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n298991095182",
+   "name": "Threads API — publish commit",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2100,
+    440
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://graph.threads.net/v1.0/29103928885943800/threads_publish",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "creation_id",
+       "value": "={{ $json.id }}"
+      }
+     ]
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-n347633864551",
+   "name": "Mark published",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    2320,
+    300
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Parse approved payload').first().json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "queue_state": "published",
+      "publish_locked": true,
+      "lock_reason": "=published by gated publisher at {{ $now.toISO() }}"
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "queue_state",
+       "displayName": "queue_state",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": false
+      },
+      {
+       "id": "publish_locked",
+       "displayName": "publish_locked",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": false
+      },
+      {
+       "id": "lock_reason",
+       "displayName": "lock_reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc0013000001c",
+       "leftValue": "={{ $json.image_url }}",
+       "rightValue": "",
+       "operator": {
+        "type": "string",
+        "operation": "notEmpty",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1880,
+    180
+   ],
+   "id": "a11e0000-1dea-4000-8000-ifc0013000001",
+   "name": "Has Facebook image?"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://graph.facebook.com/v23.0/1151816681346013/photos",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ url: $json.image_url, caption: $json.publish_text }) }}",
+    "options": {}
+   },
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2100,
+    60
+   ],
+   "id": "a11e0000-1dea-4000-8000-http0013000002",
+   "name": "Facebook Graph API — publish photo"
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-d13000000001",
+   "name": "Pick preview candidate",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1000,
+    560
+   ],
+   "parameters": {
+    "jsCode": "const rows = $input.all().map(i => i.json);\nconst cands = rows.filter(r =>\n  r.queue_state === 'held_disabled' &&\n  r.publish_locked === true &&\n  r.publish_attempted === false &&\n  String(r.approved_text || '').trim() &&\n  String(r.channels || '').trim()\n).sort((a, b) => String(a.source_id).localeCompare(String(b.source_id), 'en', { numeric: true }));\nif (!cands.length) return [];\nreturn [{ json: cands[0] }];\n"
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-d13000000002",
+   "name": "Mark preview posted",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1220,
+    560
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "queue_state": "pending_final_approval",
+      "publish_attempted": true,
+      "lock_reason": "=preview posted to Discord, awaiting final approval at {{ $now.toISO() }}"
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "queue_state",
+       "displayName": "queue_state",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": false
+      },
+      {
+       "id": "publish_attempted",
+       "displayName": "publish_attempted",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": false
+      },
+      {
+       "id": "lock_reason",
+       "displayName": "lock_reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "a11e0000-1dea-4000-8000-d13000000003",
+   "name": "Build Discord preview",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1440,
+    560
+   ],
+   "parameters": {
+    "jsCode": "const row = $input.first().json;\nconst text = String(row.approved_text || '');\nconst mFb = text.match(/\\u3010Facebook\\u3011([\\s\\S]*?)(\\u3010Threads\\u3011|$)/i);\nconst mTh = text.match(/\\u3010Threads\\u3011([\\s\\S]*)$/i);\nconst fb = ((mFb && mFb[1]) || '').trim();\nconst th = ((mTh && mTh[1]) || '').trim();\nconst img = String(row.image_url || '').trim();\nlet desc = '';\nif (fb) desc += '**Facebook**\\n' + fb;\nif (fb && th) desc += '\\n\\n';\nif (th) desc += '**Threads**\\n' + th;\nconst embed = {\n  title: String(row.source_id) + ' - awaiting your final approval',\n  description: (desc || '(no text)').slice(0, 3800),\n  color: 3050184,\n  fields: [\n    { name: 'Channels', value: String(row.channels || ''), inline: true },\n    { name: 'Draft version', value: String(row.draft_version || ''), inline: true },\n    { name: 'Image URL', value: (img || '(none)'), inline: false },\n  ],\n  footer: { text: 'Reply here: approve ' + String(row.source_id) + ' / reject ' + String(row.source_id) },\n};\nif (img) embed.image = { url: img };\nreturn [{ json: {\n  source_id: row.source_id,\n  discord_payload: { content: 'New post awaiting final approval', embeds: [embed] },\n} }];\n"
+   }
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://discord.com/api/v10/channels/1498847997771911261/messages",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.discord_payload) }}",
+    "options": {},
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Authorization",
+       "value": "Bot $DISCORD_BOT_TOKEN"
+      },
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "User-Agent",
+       "value": "DiscordBot (https://github.com/n8n-io, 1.0)"
+      }
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1660,
+    560
+   ],
+   "id": "a11e0000-1dea-4000-8000-d13000000004",
+   "name": "Discord — post preview"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc0013000001c",
+       "leftValue": "={{ $json.video_url }}",
+       "rightValue": "",
+       "operator": {
+        "type": "string",
+        "operation": "notEmpty"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1720,
+    700
+   ],
+   "id": "vpy4a2vif1v",
+   "name": "Is video post?"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://graph.threads.net/v1.0/29103928885943800/threads",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ media_type: 'VIDEO', video_url: $json.video_url, text: $json.publish_text }) }}",
+    "options": {}
+   },
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2000,
+    700
+   ],
+   "id": "vsvq88xuxth",
+   "name": "Threads API — create VIDEO container"
+  },
+  {
+   "parameters": {
+    "resume": "timeInterval",
+    "amount": 8,
+    "unit": "seconds"
+   },
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "position": [
+    2260,
+    700
+   ],
+   "id": "vnhul4laznk",
+   "name": "Wait video processing"
+  },
+  {
+   "parameters": {
+    "method": "GET",
+    "url": "=https://graph.threads.net/v1.0/{{ $json.id }}?fields=status",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "options": {}
+   },
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2520,
+    700
+   ],
+   "id": "vnlae0h728p",
+   "name": "Threads API — get video status"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc0013000001c",
+       "leftValue": "={{ $json.status }}",
+       "rightValue": "IN_PROGRESS",
+       "operator": {
+        "type": "string",
+        "operation": "notEquals"
+       }
+      },
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc0013000001c",
+       "leftValue": "={{ $runIndex }}",
+       "rightValue": 25,
+       "operator": {
+        "type": "number",
+        "operation": "gt"
+       }
+      }
+     ],
+     "combinator": "or"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    2780,
+    700
+   ],
+   "id": "vsjmuz74iyv",
+   "name": "Video settled?"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc0013000001c",
+       "leftValue": "={{ $json.status }}",
+       "rightValue": "FINISHED",
+       "operator": {
+        "type": "string",
+        "operation": "equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    3040,
+    700
+   ],
+   "id": "vzfrqcsyfhx",
+   "name": "Video FINISHED?"
+  }
+ ],
+ "connections": {
+  "Schedule publish queue check": {
+   "main": [
+    [
+     {
+      "node": "List publishable rows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "List publishable rows": {
+   "main": [
+    [
+     {
+      "node": "Pick first publishable",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Pick preview candidate",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pick first publishable": {
+   "main": [
+    [
+     {
+      "node": "Lock & mark attempted",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Lock & mark attempted": {
+   "main": [
+    [
+     {
+      "node": "Parse approved payload",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Parse approved payload": {
+   "main": [
+    [
+     {
+      "node": "Build Facebook payload",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Build Threads payload",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build Facebook payload": {
+   "main": [
+    [
+     {
+      "node": "Has Facebook image?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Facebook Graph API — publish feed": {
+   "main": [
+    [
+     {
+      "node": "Mark published",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build Threads payload": {
+   "main": [
+    [
+     {
+      "node": "Is video post?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Threads API — create container": {
+   "main": [
+    [
+     {
+      "node": "Threads API — publish commit",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Threads API — publish commit": {
+   "main": [
+    [
+     {
+      "node": "Mark published",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Has Facebook image?": {
+   "main": [
+    [
+     {
+      "node": "Facebook Graph API — publish photo",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Facebook Graph API — publish feed",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Facebook Graph API — publish photo": {
+   "main": [
+    [
+     {
+      "node": "Mark published",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pick preview candidate": {
+   "main": [
+    [
+     {
+      "node": "Mark preview posted",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mark preview posted": {
+   "main": [
+    [
+     {
+      "node": "Build Discord preview",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build Discord preview": {
+   "main": [
+    [
+     {
+      "node": "Discord — post preview",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Is video post?": {
+   "main": [
+    [
+     {
+      "node": "Threads API — create VIDEO container",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Threads API — create container",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Threads API — create VIDEO container": {
+   "main": [
+    [
+     {
+      "node": "Wait video processing",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Wait video processing": {
+   "main": [
+    [
+     {
+      "node": "Threads API — get video status",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Threads API — get video status": {
+   "main": [
+    [
+     {
+      "node": "Video settled?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Video settled?": {
+   "main": [
+    [
+     {
+      "node": "Video FINISHED?",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Wait video processing",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Video FINISHED?": {
+   "main": [
+    [
+     {
+      "node": "Threads API — publish commit",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    []
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Hong_Kong",
+  "availableInMCP": false,
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

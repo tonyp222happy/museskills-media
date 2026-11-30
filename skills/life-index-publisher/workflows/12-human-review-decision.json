@@ -1,0 +1,1839 @@
+{
+ "name": "Life Index — human review decision",
+ "nodes": [
+  {
+   "parameters": {
+    "content": "# Life Index — human review decision\n\nUse this in the n8n editor (Execute workflow) with:\n`source_id`, `decision` (`approved` | `rejected` | `revision_requested`), optional `comment`, and `revised_draft` when requesting a revision.\n\nApprover identity is stamped from the n8n execution (`reviewer_source=n8n_execution`, `reviewer_execution_id`). Payload fields such as `reviewer`, `approved_by`, or `is_example` are not trusted. `is_example` is true only when `source_id` starts with `EXAMPLE_FIXTURE_`.\n\n- **approved** writes an audit row and places the draft in the **held** publish queue. `publication.state` is always `held_disabled`. `publish_attempted` is always false. There are no Facebook / Instagram / Threads / Telegram nodes.\n- **rejected** writes an audit row, clears any held queue row, and does not enqueue.\n- **revision_requested** supersedes the old draft, inserts a new version, **updates** prior `active_approval` rows to false, and clears the held queue. The item returns to `awaiting_human_review`.\n\nAutomated tests must pass `cli_test_guard: true` and only use `EXAMPLE_FIXTURE_*` source ids so real pending drafts are never approved by tests.\n\nA local review packet may already exist under `local-files/review-outbox/` for later Telegram wiring. This workflow does not send any Telegram message.",
+    "height": 480,
+    "width": 700,
+    "color": 7
+   },
+   "id": "a11e0000-1dea-4000-8000-st3000000000",
+   "name": "Note — review",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    80,
+    -20
+   ]
+  },
+  {
+   "parameters": {},
+   "id": "a11e0000-1dea-4000-8000-man300000000",
+   "name": "Manual Trigger",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    240,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "life-index/review",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-wh3000000000",
+   "name": "Webhook",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2.1,
+   "position": [
+    240,
+    740
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst crypto = require('crypto');\nconst items = $input.all();\nconst raw0 = (items[0] && items[0].json) ? items[0].json : {};\nconst raw = (raw0 && typeof raw0.body === 'object' && raw0.body !== null) ? raw0.body : raw0;\nconst input = (raw && raw.__use_cli_fixture === true && raw.payload) ? raw.payload : raw;\nfunction asText(v) { return (v === undefined || v === null) ? '' : String(v).trim(); }\nconst sourceId = asText(input.source_id || input.sourceId);\nconst decisionRaw = asText(input.decision || input.requested_decision).toLowerCase().replace(/\\s+/g, '_');\nconst allowed = { approved: 'approved', approve: 'approved', rejected: 'rejected', reject: 'rejected', revision_requested: 'revision_requested', revision: 'revision_requested' };\nconst decision = allowed[decisionRaw] || '';\nconst comment = asText(input.comment);\nconst revised = asText(input.revised_draft || input.revisedDraft);\nconst cliGuard = input.cli_test_guard === true;\n// Do not trust payload is_example / reviewer / approved_by as identity or isolation.\nconst isExample = sourceId.startsWith('EXAMPLE_FIXTURE_');\nlet executionId = '';\ntry { executionId = String(($execution && $execution.id) || ''); } catch (e) { executionId = ''; }\nconst reviewerSource = 'n8n_execution';\nconst missing = [];\nif (!sourceId) missing.push('source_id');\nif (!decision) missing.push('decision');\nlet blocked = '';\nif (cliGuard && !sourceId.startsWith('EXAMPLE_FIXTURE_')) {\n  blocked = 'cli_test_guard refuses to act on a non-EXAMPLE source_id';\n}\nif (decision === 'revision_requested' && !revised) missing.push('revised_draft');\nconst valid = missing.length === 0 && !blocked;\nreturn [{ json: {\n  valid,\n  blocked,\n  missing_fields: missing.join(','),\n  source_id: sourceId,\n  decision,\n  comment,\n  revised_draft: revised,\n  image_url: asText(input.image_url),\n  is_example: isExample,\n  cli_test_guard: cliGuard,\n  review_key: crypto.randomUUID ? crypto.randomUUID() : ('rv_' + Date.now() + '_' + Math.random()),\n  reviewer_execution_id: executionId,\n  reviewer_source: reviewerSource,\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code10000000",
+   "name": "Normalize review request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    500,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc600000000",
+       "leftValue": "={{ $json.valid }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if6000000000",
+   "name": "Review request valid?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    760,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $input.first().json;\nreturn [{ json: {\n  workflow: 'Life Index — human review decision',\n  review_state: 'invalid_review_request',\n  approval_status: 'not_ready',\n  source_id: j.source_id || '',\n  decision: j.decision || '',\n  is_example: Boolean(j.is_example),\n  blocked: j.blocked || '',\n  missing_fields: j.missing_fields || '',\n  queued: false,\n  publication: { state: 'held_disabled', publish_attempted: false, publish_locked: true },\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code11000000",
+   "name": "Invalid review result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1040,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_drafts"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Normalize review request').item.json.source_id }}"
+      }
+     ]
+    },
+    "returnAll": false,
+    "limit": 20,
+    "orderBy": true,
+    "orderByColumn": "draft_version",
+    "orderByDirection": "DESC"
+   },
+   "id": "a11e0000-1dea-4000-8000-dtg400000000",
+   "name": "Get drafts for review",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1040,
+    440
+   ],
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst crypto = require('crypto');\nconst req = $('Normalize review request').first().json;\nconst drafts = $input.all().filter(i => i.json && i.json.source_id);\ndrafts.sort((a,b) => Number(b.json.draft_version||0) - Number(a.json.draft_version||0));\nconst latest = drafts[0] ? drafts[0].json : null;\nconst locked = { state: 'held_disabled', publish_attempted: false, publish_locked: true, lock_reason: 'real social publishing is disabled until explicitly approved later' };\nif (!req.valid) {\n  return [{ json: Object.assign({}, req, { review_state: 'invalid_review_request', approval_status: 'not_ready', should_write_review: false, should_invalidate: false, should_clear_queue: false, should_insert_revision_draft: false, should_enqueue: false, publication: locked }) }];\n}\nif (!latest || !latest.draft_text) {\n  return [{ json: Object.assign({}, req, { review_state: 'awaiting_draft_input', approval_status: 'not_ready', should_write_review: false, should_invalidate: false, should_clear_queue: false, should_insert_revision_draft: false, should_enqueue: false, message: 'no draft to review', publication: locked }) }];\n}\nfunction makeDraftHash(sourceId, version, body) {\n  return crypto.createHash('sha256').update(['draft', String(sourceId), String(version), String(body)].join('::'), 'utf8').digest('hex');\n}\nconst draftVersion = Number(latest.draft_version || 0);\nconst draftHash = latest.draft_hash || '';\nconst draftText = latest.draft_text || '';\nconst out = Object.assign({}, req, {\n  draft_version: draftVersion,\n  draft_hash: draftHash,\n  draft_text: draftText,\n  channels: 'facebook,threads',\n  should_write_review: true,\n  should_invalidate: true,\n  should_clear_queue: false,\n  should_insert_revision_draft: false,\n  should_enqueue: false,\n  active_approval: false,\n  reviewer_execution_id: req.reviewer_execution_id || '',\n  reviewer_source: req.reviewer_source || 'n8n_execution',\n  publication: locked,\n});\nif (req.decision === 'approved') {\n  out.review_state = 'approved_held';\n  out.approval_status = 'approved_held';\n  out.should_enqueue = true;\n  out.should_clear_queue = false;\n  out.active_approval = true;\n  out.queue_state = 'held_disabled';\n  out.publish_attempted = false;\n  out.publish_locked = true;\n  out.approved_text = draftText;\n  out.lock_reason = locked.lock_reason;\n} else if (req.decision === 'rejected') {\n  out.review_state = 'rejected';\n  out.approval_status = 'rejected';\n  out.active_approval = false;\n  out.should_clear_queue = true;\n  out.queue_state = 'invalidated';\n} else if (req.decision === 'revision_requested') {\n  const newText = req.revised_draft;\n  const newVersion = draftVersion + 1;\n  const newHash = makeDraftHash(req.source_id, newVersion, newText);\n  out.review_state = 'awaiting_human_review';\n  out.approval_status = 'pending_human_review';\n  out.should_insert_revision_draft = true;\n  out.should_clear_queue = true;\n  out.active_approval = false;\n  out.new_draft_version = newVersion;\n  out.new_draft_text = newText;\n  out.new_draft_hash = newHash;\n  out.new_draft_source = 'human_revision';\n  out.queue_state = 'invalidated';\n}\nreturn [{ json: out }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code12000000",
+   "name": "Apply review decision",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    440
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc700000000",
+       "leftValue": "={{ $json.should_write_review }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if7000000000",
+   "name": "Write review row?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1580,
+    440
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_reviews"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Apply review decision').item.json.source_id }}"
+      },
+      {
+       "keyName": "active_approval",
+       "condition": "isTrue"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "active_approval": false
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "decision",
+       "displayName": "decision",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "comment",
+       "displayName": "comment",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "revised_draft",
+       "displayName": "revised_draft",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "review_key",
+       "displayName": "review_key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "active_approval",
+       "displayName": "active_approval",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_execution_id",
+       "displayName": "reviewer_execution_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_source",
+       "displayName": "reviewer_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtf300000000",
+   "name": "Clear prior active approvals",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1820,
+    160
+   ],
+   "alwaysOutputData": true,
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $('Apply review decision').first().json;\nreturn [{ json: {\n  source_id: j.source_id,\n  draft_version: j.draft_version,\n  draft_hash: j.draft_hash,\n  decision: 'invalidated',\n  comment: 'prior active approval cleared because a later review or a changed draft superseded it',\n  revised_draft: j.revised_draft || '',\n  is_example: Boolean(j.is_example),\n  review_key: (j.review_key || 'inv') + '_invalidate',\n  active_approval: false,\n  reviewer_execution_id: j.reviewer_execution_id || '',\n  reviewer_source: j.reviewer_source || 'n8n_execution',\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code14000000",
+   "name": "Prepare invalidation row",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2060,
+    160
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "insert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_reviews"
+    },
+    "columns": {
+     "mappingMode": "autoMapInputData",
+     "value": null,
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "decision",
+       "displayName": "decision",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "comment",
+       "displayName": "comment",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "revised_draft",
+       "displayName": "revised_draft",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "review_key",
+       "displayName": "review_key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "active_approval",
+       "displayName": "active_approval",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_execution_id",
+       "displayName": "reviewer_execution_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_source",
+       "displayName": "reviewer_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dti400000000",
+   "name": "Insert invalidation audit",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    2300,
+    160
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $('Apply review decision').first().json;\nreturn [{ json: {\n  source_id: j.source_id,\n  draft_version: j.draft_version,\n  draft_hash: j.draft_hash,\n  decision: j.decision,\n  comment: j.comment || '',\n  revised_draft: j.revised_draft || '',\n  is_example: Boolean(j.is_example),\n  review_key: j.review_key,\n  active_approval: Boolean(j.active_approval),\n  reviewer_execution_id: j.reviewer_execution_id || '',\n  reviewer_source: j.reviewer_source || 'n8n_execution',\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code13000000",
+   "name": "Prepare review row",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2540,
+    280
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "insert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_reviews"
+    },
+    "columns": {
+     "mappingMode": "autoMapInputData",
+     "value": null,
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "decision",
+       "displayName": "decision",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "comment",
+       "displayName": "comment",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "revised_draft",
+       "displayName": "revised_draft",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "review_key",
+       "displayName": "review_key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "active_approval",
+       "displayName": "active_approval",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_execution_id",
+       "displayName": "reviewer_execution_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_source",
+       "displayName": "reviewer_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dti300000000",
+   "name": "Insert review audit",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    2780,
+    280
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc800000000",
+       "leftValue": "={{ $('Apply review decision').item.json.should_insert_revision_draft }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if8000000000",
+   "name": "Insert revision draft?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    3020,
+    280
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_drafts"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Apply review decision').item.json.source_id }}"
+      },
+      {
+       "keyName": "superseded",
+       "condition": "isFalse"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "superseded": true
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_text",
+       "displayName": "draft_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_source",
+       "displayName": "draft_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_status",
+       "displayName": "model_status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_detail",
+       "displayName": "model_detail",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "style_applied",
+       "displayName": "style_applied",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "superseded",
+       "displayName": "superseded",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtf310000000",
+   "name": "Supersede drafts before revision",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    3260,
+    80
+   ],
+   "alwaysOutputData": true,
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $('Apply review decision').first().json;\nreturn [{ json: {\n  source_id: j.source_id,\n  draft_version: j.new_draft_version,\n  draft_text: j.new_draft_text,\n  draft_hash: j.new_draft_hash,\n  draft_source: 'human_revision',\n  model_status: 'skipped_human_revision',\n  model_detail: 'human provided a revised draft; previous approval invalidated',\n  is_example: Boolean(j.is_example),\n  style_applied: 'cantonese_1to4_lines_real_moments_redlines',\n  superseded: false,\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code15000000",
+   "name": "Prepare revision draft",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3500,
+    80
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "insert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_drafts"
+    },
+    "columns": {
+     "mappingMode": "autoMapInputData",
+     "value": null,
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_text",
+       "displayName": "draft_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_source",
+       "displayName": "draft_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_status",
+       "displayName": "model_status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_detail",
+       "displayName": "model_detail",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "style_applied",
+       "displayName": "style_applied",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "superseded",
+       "displayName": "superseded",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dti500000000",
+   "name": "Insert revision draft",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    3740,
+    80
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc110000000",
+       "leftValue": "={{ $('Apply review decision').item.json.should_clear_queue }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if1100000000",
+   "name": "Clear held queue?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    3020,
+    480
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Apply review decision').item.json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "queue_state": "invalidated",
+      "publish_attempted": false,
+      "publish_locked": true,
+      "lock_reason": "held item invalidated by reject or revision"
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "queue_state",
+       "displayName": "queue_state",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_attempted",
+       "displayName": "publish_attempted",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_locked",
+       "displayName": "publish_locked",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "channels",
+       "displayName": "channels",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "approved_text",
+       "displayName": "approved_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "lock_reason",
+       "displayName": "lock_reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtf320000000",
+   "name": "Invalidate held queue row",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    3260,
+    480
+   ],
+   "alwaysOutputData": true,
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc900000000",
+       "leftValue": "={{ $('Apply review decision').item.json.should_enqueue }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if9000000000",
+   "name": "Enqueue held publish?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    3020,
+    680
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $('Apply review decision').first().json;\nreturn [{ json: {\n  source_id: j.source_id,\n  draft_version: j.draft_version,\n  draft_hash: j.draft_hash,\n  queue_state: 'held_disabled',\n  publish_attempted: false,\n  publish_locked: true,\n  channels: j.channels || 'facebook,threads',\n  approved_text: j.approved_text || j.draft_text || '',\n  image_url: String(j.image_url || '').trim(),\n  is_example: Boolean(j.is_example),\n  lock_reason: 'real social publishing is disabled until explicitly approved later',\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code16000000",
+   "name": "Prepare held queue row",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3260,
+    680
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "source_id": "={{ $('Prepare held queue row').item.json.source_id }}",
+      "draft_version": "={{ $('Prepare held queue row').item.json.draft_version }}",
+      "draft_hash": "={{ $('Prepare held queue row').item.json.draft_hash }}",
+      "queue_state": "={{ $('Prepare held queue row').item.json.queue_state }}",
+      "publish_attempted": "={{ $('Prepare held queue row').item.json.publish_attempted }}",
+      "publish_locked": "={{ $('Prepare held queue row').item.json.publish_locked }}",
+      "channels": "={{ $('Prepare held queue row').item.json.channels }}",
+      "approved_text": "={{ $('Prepare held queue row').item.json.approved_text }}",
+      "is_example": "={{ $('Prepare held queue row').item.json.is_example }}",
+      "lock_reason": "={{ $('Prepare held queue row').item.json.lock_reason }}",
+      "image_url": "={{ $('Prepare held queue row').item.json.image_url }}"
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "queue_state",
+       "displayName": "queue_state",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_attempted",
+       "displayName": "publish_attempted",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_locked",
+       "displayName": "publish_locked",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "channels",
+       "displayName": "channels",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "approved_text",
+       "displayName": "approved_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "lock_reason",
+       "displayName": "lock_reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "image_url",
+       "displayName": "image_url",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": false
+      }
+     ],
+     "matchType": "allConditions",
+     "filters": {
+      "conditions": [
+       {
+        "keyName": "source_id",
+        "condition": "eq",
+        "keyValue": "={{ $('Prepare held queue row').item.json.source_id }}"
+       }
+      ]
+     }
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtu300000000",
+   "name": "Upsert held queue",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    3500,
+    680
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $('Apply review decision').first().json;\nreturn [{ json: {\n  workflow: 'Life Index — human review decision',\n  review_state: j.review_state,\n  approval_status: j.approval_status,\n  source_id: j.source_id,\n  decision: j.decision,\n  comment: j.comment || '',\n  draft_version: j.new_draft_version || j.draft_version,\n  draft_hash: j.new_draft_hash || j.draft_hash,\n  draft_text: j.new_draft_text || j.draft_text,\n  is_example: Boolean(j.is_example),\n  blocked: j.blocked || '',\n  missing_fields: j.missing_fields || '',\n  message: j.message || '',\n  approval_invalidated: Boolean(j.should_invalidate),\n  queue_cleared: Boolean(j.should_clear_queue),\n  queued: Boolean(j.should_enqueue),\n  reviewer_execution_id: j.reviewer_execution_id || '',\n  reviewer_source: j.reviewer_source || 'n8n_execution',\n  muse_connected: false,\n  model_connected: false,\n  publication: {\n    state: 'held_disabled',\n    publish_attempted: false,\n    publish_locked: true,\n    lock_reason: 'real social publishing is disabled until explicitly approved later',\n  },\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code17000000",
+   "name": "Review result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4000,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "life-index/final-approval",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-d12000000001",
+   "name": "Webhook final approval",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2.1,
+   "position": [
+    560,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const raw0 = ($input.first() || {}).json || {};\nconst raw = (raw0 && typeof raw0.body === 'object' && raw0.body !== null) ? raw0.body : raw0;\nfunction asText(v) { return (v === undefined || v === null) ? '' : String(v).trim(); }\nconst sourceId = asText(raw.source_id || raw.sourceId);\nconst decRaw = asText(raw.decision || raw.action).toLowerCase().replace(/\\s+/g, '_');\nconst allowed = { release: 'release', approve: 'release', approved: 'release', publish: 'release', reject: 'reject', rejected: 'reject' };\nconst decision = allowed[decRaw] || '';\nconst comment = asText(raw.comment);\nreturn [{ json: { source_id: sourceId, decision, comment, valid: Boolean(sourceId && decision) } }];\n"
+   },
+   "id": "a11e0000-1dea-4000-8000-d12000000002",
+   "name": "Normalize final approval",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    780,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "returnAll": true,
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": []
+    },
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-d12000000003",
+   "name": "Get queue rows",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1000,
+    760
+   ],
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "const req = $('Normalize final approval').first().json;\nconst rows = $input.all().map(i => i.json);\nconst row = rows.find(r => r.source_id === req.source_id);\nif (!req.valid || !row || row.queue_state !== 'pending_final_approval') {\n  const why = !req.valid ? 'invalid request (need source_id + decision release|reject)'\n    : !row ? 'no queue row with that source_id'\n    : 'row is not awaiting final approval (state=' + row.queue_state + ')';\n  return [{ json: { ok: false, source_id: req.source_id, decision: req.decision, message: why } }];\n}\nconst now = new Date().toISOString();\nif (req.decision === 'release') {\n  return [{ json: { ok: true, source_id: req.source_id, decision: 'release', message: 'approved for publishing',\n    update: { queue_state: 'ready_to_publish', publish_locked: false, publish_attempted: false,\n      lock_reason: 'final approval via Discord at ' + now + (req.comment ? ' - ' + req.comment : '') } } }];\n}\nreturn [{ json: { ok: true, source_id: req.source_id, decision: 'reject', message: 'rejected and archived',\n  update: { queue_state: 'archived_rejected', publish_locked: true, publish_attempted: true,\n    lock_reason: 'rejected at final approval via Discord at ' + now + (req.comment ? ' - ' + req.comment : '') } } }];\n"
+   },
+   "id": "a11e0000-1dea-4000-8000-d12000000004",
+   "name": "Apply final decision",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1220,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-d12000000005c",
+       "leftValue": "={{ $json.ok }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-d12000000005",
+   "name": "Update ok?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1440,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Apply final decision').first().json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "queue_state": "={{ $('Apply final decision').first().json.update.queue_state }}",
+      "publish_locked": "={{ $('Apply final decision').first().json.update.publish_locked }}",
+      "publish_attempted": "={{ $('Apply final decision').first().json.update.publish_attempted }}",
+      "lock_reason": "={{ $('Apply final decision').first().json.update.lock_reason }}"
+     },
+     "schema": [
+      {
+       "id": "queue_state",
+       "displayName": "queue_state",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_locked",
+       "displayName": "publish_locked",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_attempted",
+       "displayName": "publish_attempted",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "lock_reason",
+       "displayName": "lock_reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-d12000000006",
+   "name": "Update queue row final",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1660,
+    700
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const src = $('Apply final decision').first().json;\nlet row = null;\ntry { row = $('Update queue row final').first().json; } catch (e) {}\nreturn [{ json: { ok: src.ok, source_id: src.source_id, decision: src.decision, message: src.message,\n  queue_state: (row && row.queue_state) || (src.update && src.update.queue_state) || '' } }];\n"
+   },
+   "id": "a11e0000-1dea-4000-8000-d12000000007",
+   "name": "Final approval result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1880,
+    760
+   ]
+  }
+ ],
+ "connections": {
+  "Manual Trigger": {
+   "main": [
+    [
+     {
+      "node": "Normalize review request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Webhook": {
+   "main": [
+    [
+     {
+      "node": "Normalize review request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Normalize review request": {
+   "main": [
+    [
+     {
+      "node": "Review request valid?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Review request valid?": {
+   "main": [
+    [
+     {
+      "node": "Get drafts for review",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Invalid review result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get drafts for review": {
+   "main": [
+    [
+     {
+      "node": "Apply review decision",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Apply review decision": {
+   "main": [
+    [
+     {
+      "node": "Write review row?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write review row?": {
+   "main": [
+    [
+     {
+      "node": "Clear prior active approvals",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Review result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Clear prior active approvals": {
+   "main": [
+    [
+     {
+      "node": "Prepare invalidation row",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare invalidation row": {
+   "main": [
+    [
+     {
+      "node": "Insert invalidation audit",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insert invalidation audit": {
+   "main": [
+    [
+     {
+      "node": "Prepare review row",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare review row": {
+   "main": [
+    [
+     {
+      "node": "Insert review audit",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insert review audit": {
+   "main": [
+    [
+     {
+      "node": "Insert revision draft?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insert revision draft?": {
+   "main": [
+    [
+     {
+      "node": "Supersede drafts before revision",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Clear held queue?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Supersede drafts before revision": {
+   "main": [
+    [
+     {
+      "node": "Prepare revision draft",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare revision draft": {
+   "main": [
+    [
+     {
+      "node": "Insert revision draft",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insert revision draft": {
+   "main": [
+    [
+     {
+      "node": "Clear held queue?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Clear held queue?": {
+   "main": [
+    [
+     {
+      "node": "Invalidate held queue row",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Enqueue held publish?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Invalidate held queue row": {
+   "main": [
+    [
+     {
+      "node": "Review result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Enqueue held publish?": {
+   "main": [
+    [
+     {
+      "node": "Prepare held queue row",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Review result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare held queue row": {
+   "main": [
+    [
+     {
+      "node": "Upsert held queue",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Upsert held queue": {
+   "main": [
+    [
+     {
+      "node": "Review result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Webhook final approval": {
+   "main": [
+    [
+     {
+      "node": "Normalize final approval",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Normalize final approval": {
+   "main": [
+    [
+     {
+      "node": "Get queue rows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get queue rows": {
+   "main": [
+    [
+     {
+      "node": "Apply final decision",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Apply final decision": {
+   "main": [
+    [
+     {
+      "node": "Update ok?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Update ok?": {
+   "main": [
+    [
+     {
+      "node": "Update queue row final",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Final approval result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Update queue row final": {
+   "main": [
+    [
+     {
+      "node": "Final approval result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Hong_Kong",
+  "availableInMCP": false,
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}

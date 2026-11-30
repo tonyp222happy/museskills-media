@@ -1,0 +1,1829 @@
+{
+ "name": "Life Index — idea intake to held queue (publish locked)",
+ "nodes": [
+  {
+   "parameters": {
+    "content": "# Life Index — idea intake to held queue (publish locked)\n\n**Intended Muse source:** special group「每週出文（FB / IG / Threads）」. `tonyp222happy/museskills` is the editorial board for held posts and style; it is not a chat-group API. This is not Meta Muse, and the Kaggle Muse GPU notebook is for images only.\n\n**Intake path (labeled stand-in):** no live Muse special-chat connector was found (searched Notion, HELLO files, museskills context, installed connectors, and this bot's special-chat tools). Ideas enter by **Manual idea intake (stand-in)**, an optional inactive loopback webhook `life-index/intake` (127.0.0.1 only, unpublished so it does not listen yet), or a host file drop in `local-files/muse-inbox/` submitted with `scripts/life_index_cli.py`. `muse_connected` stays false until a real transport exists.\n\n**Drafts:** Gemini *web* app (`gemini.google.com`) signed in as Arrowood Kolias (`arrowoodkolias@gmail.com`). The official n8n Google Gemini node is **not** the live draft path and is not in this workflow. Do **not** use a Google AI Studio API key, and do **not** use Hermes Qwen / llama-server on `127.0.0.1:8001`.\n\nWhen a live draft is needed, this workflow writes a prompt + request JSON under `/files/gemini-requests/` (host: `local-files/gemini-requests/`) and stops at `awaiting_gemini_web_draft`. After the web reply exists, run **Ingest Gemini web draft** (or the inactive webhook `life-index/gemini-web-draft`, or `scripts/life_index_cli.py submit-reply`).\n\nEXAMPLE fixtures (`source_id` prefix `EXAMPLE_FIXTURE_`) may supply `provided_draft` so review can be tested without the web app.\n\n**Review packet:** when a draft is ready, a local review packet is written under `local-files/review-outbox/` for later Telegram review wiring. Nothing is sent now.\n**Publishing:** locked off. No social nodes. Approved items go to a held queue only.",
+    "height": 720,
+    "width": 760,
+    "color": 7
+   },
+   "id": "a11e0000-1dea-4000-8000-st2000000000",
+   "name": "Note — scope",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    80,
+    -80
+   ]
+  },
+  {
+   "parameters": {},
+   "id": "a11e0000-1dea-4000-8000-man200000000",
+   "name": "Manual idea intake (stand-in)",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    240,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "life-index/intake",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-wh2000000000",
+   "name": "Webhook idea intake (inactive)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2.1,
+   "position": [
+    240,
+    980
+   ]
+  },
+  {
+   "parameters": {},
+   "id": "a11e0000-1dea-4000-8000-man400000000",
+   "name": "Ingest Gemini web draft",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    240,
+    1200
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "life-index/gemini-web-draft",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-wh4000000000",
+   "name": "Webhook Gemini web draft (inactive)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2.1,
+   "position": [
+    240,
+    1420
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst crypto = require('crypto');\nconst GROUP = '每週出文（FB / IG / Threads）';\nconst items = $input.all();\nconst raw0 = (items[0] && items[0].json) ? items[0].json : {};\nconst raw = (raw0 && typeof raw0.body === 'object' && raw0.body !== null) ? raw0.body : raw0;\nconst input = (raw && raw.__use_cli_fixture === true && raw.payload) ? raw.payload : raw;\n\nfunction asText(v) {\n  if (v === undefined || v === null) return '';\n  return String(v).trim();\n}\n\nconst sourceId = asText(input.source_id || input.sourceId);\nconst idea = asText(input.idea_text || input.idea || input.text || input.message);\n// is_example is derived only from the reserved source_id prefix. A payload flag cannot mark a real item as an example.\nconst isExample = sourceId.startsWith('EXAMPLE_FIXTURE_');\nconst source = asText(input.source) || (isExample ? 'muse_inbox_standin_example' : 'muse_inbox_standin');\nconst groupName = asText(input.group_name || input.groupName) || GROUP;\nconst channels = asText(input.channels) || 'facebook,threads';\nconst providedDraft = isExample ? asText(input.provided_draft || input.draft_text) : '';\nconst simulateFail = isExample && input.simulate_model_failure === true;\nconst forceNewDraft = input.force_new_draft === true;\nconst museTransport = asText(input.muse_transport) || 'manual_or_file_standin';\n\nconst missing = [];\nif (!sourceId) missing.push('source_id');\nif (!idea) missing.push('idea_text');\nconst valid = missing.length === 0;\nconst contentHash = idea ? crypto.createHash('sha256').update(idea, 'utf8').digest('hex') : '';\n\nconst record = {\n  valid,\n  missing_fields: missing.join(','),\n  source_id: sourceId,\n  source,\n  group_name: groupName,\n  idea_text: idea,\n  content_hash: contentHash,\n  channels,\n  is_example: isExample,\n  provided_draft: providedDraft,\n  has_provided_draft: Boolean(providedDraft),\n  simulate_model_failure: simulateFail,\n  force_new_draft: forceNewDraft,\n  muse_transport: museTransport,\n  muse_connected: false,\n  muse_transport_note: 'Labeled stand-in. Live Muse special-chat transport was not found; ideas enter by manual execute, optional inactive loopback webhook, or local-files/muse-inbox drop.',\n  model_connected: false,\n  model_endpoint: 'gemini_web_file_or_webhook',\n  model_alias: 'gemini.google.com web app',\n  model_account_intended: 'arrowoodkolias@gmail.com',\n  raw_payload_object: JSON.stringify(input),\n  intake_status: valid ? 'received' : 'invalid_intake',\n  last_event: 'normalized',\n  publication: { state: 'held_disabled', publish_attempted: false, publish_locked: true },\n};\nreturn [{ json: record }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code20000000",
+   "name": "Normalize intake",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    560,
+    860
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst crypto = require('crypto');\nconst items = $input.all();\nconst raw0 = (items[0] && items[0].json) ? items[0].json : {};\nconst raw = (raw0 && typeof raw0.body === 'object' && raw0.body !== null) ? raw0.body : raw0;\nconst input = (raw && raw.__use_cli_fixture === true && raw.payload) ? raw.payload : raw;\nfunction asText(v) {\n  if (v === undefined || v === null) return '';\n  return String(v).trim();\n}\nfunction parsePair(text, obj) {\n  let fb = '';\n  let th = '';\n  if (obj && typeof obj === 'object') {\n    fb = asText(obj.facebook || obj.facebook_text || obj.fb);\n    th = asText(obj.threads || obj.threads_text);\n  }\n  let body = asText(text);\n  if ((!fb || !th) && body) {\n    let parsed = null;\n    const fence = body.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\n    const candidate = fence ? fence[1] : body;\n    try { parsed = JSON.parse(candidate); } catch (e) {\n      const loose = candidate.match(/\\{[\\s\\S]*\\}/);\n      if (loose) { try { parsed = JSON.parse(loose[0]); } catch (e2) { parsed = null; } }\n    }\n    if (parsed && typeof parsed === 'object') {\n      fb = fb || asText(parsed.facebook || parsed.facebook_text || parsed.fb);\n      th = th || asText(parsed.threads || parsed.threads_text);\n    }\n    const mFb = body.match(/【\\s*Facebook\\s*】\\s*([\\s\\S]*?)(?=【\\s*Threads\\s*】|$)/i);\n    const mTh = body.match(/【\\s*Threads\\s*】\\s*([\\s\\S]*)$/i);\n    if (mFb && !fb) fb = mFb[1].trim();\n    if (mTh && !th) th = mTh[1].trim();\n  }\n  return { facebook: fb, threads: th };\n}\nconst sourceId = asText(input.source_id || input.sourceId);\nconst isExample = sourceId.startsWith('EXAMPLE_FIXTURE_');\nconst pair = parsePair(input.raw_text || input.draft_text || input.text || '', input);\nconst facebook = pair.facebook;\nconst threads = pair.threads;\nconst missing = [];\nif (!sourceId) missing.push('source_id');\nif (!facebook && !threads) missing.push('facebook_or_threads');\nconst valid = missing.length === 0;\nreturn [{ json: {\n  valid,\n  missing_fields: missing.join(','),\n  source_id: sourceId,\n  is_example: isExample,\n  use_gemini_web_reply: true,\n  should_request_gemini_web: false,\n  reply_facebook: facebook,\n  reply_threads: threads,\n  reply_raw_text: asText(input.raw_text || input.draft_text || input.text) || (facebook || threads ? JSON.stringify({ facebook, threads }) : ''),\n  reply_account: asText(input.account) || 'arrowoodkolias@gmail.com',\n  content_hash: asText(input.content_hash),\n  muse_connected: false,\n  model_endpoint: 'gemini_web_file_or_webhook',\n  model_alias: 'gemini.google.com web app',\n  model_account_intended: 'arrowoodkolias@gmail.com',\n  publication: { state: 'held_disabled', publish_attempted: false, publish_locked: true },\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code17000000",
+   "name": "Normalize Gemini web reply",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    560,
+    1280
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc200000000",
+       "leftValue": "={{ $json.valid }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if2000000000",
+   "name": "Intake valid?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    860,
+    860
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc120000000",
+       "leftValue": "={{ $json.valid }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if1200000000",
+   "name": "Gemini reply valid?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    860,
+    1280
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $input.first().json;\nreturn [{ json: {\n  workflow: 'Life Index — idea intake to held queue (publish locked)',\n  review_state: 'invalid_intake',\n  approval_status: 'not_ready',\n  source_id: j.source_id || '',\n  is_example: Boolean(j.is_example),\n  missing_fields: j.missing_fields || '',\n  valid: false,\n  muse_connected: false,\n  model_connected: false,\n  publication: { state: 'held_disabled', publish_attempted: false, publish_locked: true },\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code30000000",
+   "name": "Invalid intake result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1140,
+    1080
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $input.first().json;\nreturn [{ json: {\n  workflow: 'Life Index — idea intake to held queue (publish locked)',\n  review_state: 'invalid_gemini_web_reply',\n  approval_status: 'not_ready',\n  source_id: j.source_id || '',\n  is_example: Boolean(j.is_example),\n  missing_fields: j.missing_fields || '',\n  valid: false,\n  muse_connected: false,\n  model_connected: false,\n  model_endpoint: 'gemini_web_file_or_webhook',\n  publication: { state: 'held_disabled', publish_attempted: false, publish_locked: true },\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code21000000",
+   "name": "Invalid Gemini web reply",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1140,
+    1480
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_intakes"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Normalize intake').item.json.source_id }}"
+      }
+     ]
+    },
+    "returnAll": true,
+    "limit": 50
+   },
+   "id": "a11e0000-1dea-4000-8000-dtg200000000",
+   "name": "Get existing intake",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1140,
+    760
+   ],
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_intakes"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Normalize Gemini web reply').item.json.source_id }}"
+      }
+     ]
+    },
+    "returnAll": true,
+    "limit": 50
+   },
+   "id": "a11e0000-1dea-4000-8000-dtg600000000",
+   "name": "Get intake for Gemini reply",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1140,
+    1280
+   ],
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst intake = $('Normalize intake').first().json;\nconst existingItems = $input.all().filter(i => i.json && (i.json.source_id || i.json.id));\nconst existing = existingItems[0] ? existingItems[0].json : null;\nconst same = existing && existing.content_hash && existing.content_hash === intake.content_hash;\nconst isDup = Boolean(existing && same && !intake.force_new_draft);\nconst isNew = !existing;\nconst changed = Boolean(existing && !same);\nconst row = Object.assign({}, intake, {\n  duplicate: isDup,\n  intake_is_new: isNew,\n  content_changed: changed,\n  should_upsert_intake: !isDup,\n  should_attempt_draft: !isDup,\n  should_invalidate_prior_approval: Boolean(changed),\n  intake_status: intake.valid ? (isDup ? 'duplicate_unchanged' : (changed ? 'updated' : 'received')) : 'invalid_intake',\n  last_event: isDup ? 'duplicate_retry' : (changed ? 'content_changed' : 'new_intake'),\n  existing_row_id: existing && existing.id ? existing.id : null,\n});\nreturn [{ json: row }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code40000000",
+   "name": "Classify new or duplicate",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1460,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst reply = $('Normalize Gemini web reply').first().json;\nconst existingItems = $input.all().filter(i => i.json && (i.json.source_id || i.json.id));\nconst existing = existingItems[0] ? existingItems[0].json : null;\nconst intakeOk = Boolean(existing && existing.source_id);\nconst row = Object.assign({}, existing || {}, reply, {\n  valid: Boolean(reply.valid && intakeOk),\n  missing_fields: !intakeOk ? ((reply.missing_fields ? reply.missing_fields + ',' : '') + 'existing_intake') : (reply.missing_fields || ''),\n  idea_text: existing ? (existing.idea_text || '') : '',\n  content_hash: (existing && existing.content_hash) || reply.content_hash || '',\n  group_name: existing ? (existing.group_name || reply.group_name || '') : (reply.group_name || ''),\n  channels: existing ? (existing.channels || 'facebook,threads') : 'facebook,threads',\n  source: existing ? existing.source : 'muse_inbox_standin',\n  is_example: Boolean(reply.is_example),\n  has_provided_draft: false,\n  provided_draft: '',\n  simulate_model_failure: false,\n  force_new_draft: false,\n  duplicate: false,\n  should_upsert_intake: false,\n  should_attempt_draft: true,\n  should_invalidate_prior_approval: true,\n  use_gemini_web_reply: true,\n  should_request_gemini_web: false,\n  intake_found: intakeOk,\n  intake_status: intakeOk ? (existing.intake_status || 'received') : 'missing_intake',\n  last_event: 'gemini_web_reply_received',\n});\nreturn [{ json: row }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code18000000",
+   "name": "Build ingest context",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1460,
+    1280
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc300000000",
+       "leftValue": "={{ $json.should_upsert_intake }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if3000000000",
+   "name": "Need upsert intake?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1740,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc130000000",
+       "leftValue": "={{ $json.intake_found }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if1300000000",
+   "name": "Ingest intake found?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1740,
+    1280
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $input.first().json;\nreturn [{ json: {\n  source_id: j.source_id,\n  source: j.source,\n  group_name: j.group_name,\n  idea_text: j.idea_text,\n  content_hash: j.content_hash,\n  channels: j.channels,\n  is_example: Boolean(j.is_example),\n  intake_status: j.intake_status,\n  raw_payload_object: j.raw_payload_object,\n  last_event: j.last_event,\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code50000000",
+   "name": "Prepare intake row",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2020,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_intakes"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "autoMapInputData",
+     "value": null,
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "source",
+       "displayName": "source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "group_name",
+       "displayName": "group_name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "idea_text",
+       "displayName": "idea_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "content_hash",
+       "displayName": "content_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "channels",
+       "displayName": "channels",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "intake_status",
+       "displayName": "intake_status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "raw_payload_object",
+       "displayName": "raw_payload_object",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "last_event",
+       "displayName": "last_event",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtu200000000",
+   "name": "Upsert intake",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    2300,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_drafts"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Classify new or duplicate').item.json.source_id }}"
+      }
+     ]
+    },
+    "returnAll": false,
+    "limit": 20,
+    "orderBy": true,
+    "orderByColumn": "draft_version",
+    "orderByDirection": "DESC"
+   },
+   "id": "a11e0000-1dea-4000-8000-dtg300000000",
+   "name": "Get existing drafts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    2580,
+    760
+   ],
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_drafts"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Build ingest context').item.json.source_id }}"
+      }
+     ]
+    },
+    "returnAll": false,
+    "limit": 20,
+    "orderBy": true,
+    "orderByColumn": "draft_version",
+    "orderByDirection": "DESC"
+   },
+   "id": "a11e0000-1dea-4000-8000-dtg700000000",
+   "name": "Get drafts for ingest",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    2020,
+    1280
+   ],
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst ctx = $('Classify new or duplicate').first().json;\nconst drafts = $input.all().filter(i => i.json && i.json.source_id);\ndrafts.sort((a,b) => Number(b.json.draft_version||0) - Number(a.json.draft_version||0));\nconst latest = drafts[0] ? drafts[0].json : null;\nconst nextVersion = latest ? Number(latest.draft_version||0) + 1 : 1;\nconst skipDraft = Boolean(ctx.duplicate && latest && !ctx.force_new_draft);\nconst useProvided = Boolean(ctx.has_provided_draft && ctx.provided_draft);\nconst shouldSimulateFail = Boolean(ctx.should_attempt_draft && !skipDraft && !useProvided && ctx.simulate_model_failure);\nconst shouldRequestGeminiWeb = Boolean(ctx.should_attempt_draft && !skipDraft && !useProvided && !shouldSimulateFail && !ctx.use_gemini_web_reply);\nreturn [{ json: Object.assign({}, ctx, {\n  latest_draft_version: latest ? Number(latest.draft_version||0) : 0,\n  latest_draft_hash: latest ? (latest.draft_hash || '') : '',\n  latest_draft_text: latest ? (latest.draft_text || '') : '',\n  next_draft_version: nextVersion,\n  skip_draft: skipDraft,\n  use_provided_draft: useProvided,\n  should_call_model: false,\n  should_request_gemini_web: shouldRequestGeminiWeb,\n  use_gemini_web_reply: Boolean(ctx.use_gemini_web_reply),\n  should_simulate_model_failure: shouldSimulateFail,\n  idea_text: ctx.idea_for_model || ctx.idea_text,\n}) }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code60000000",
+   "name": "Decide draft path",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2860,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst ctx = $('Build ingest context').first().json;\nconst drafts = $input.all().filter(i => i.json && i.json.source_id);\ndrafts.sort((a,b) => Number(b.json.draft_version||0) - Number(a.json.draft_version||0));\nconst latest = drafts[0] ? drafts[0].json : null;\nconst nextVersion = latest ? Number(latest.draft_version||0) + 1 : 1;\nconst skipDraft = Boolean(ctx.duplicate && latest && !ctx.force_new_draft);\nconst useProvided = Boolean(ctx.has_provided_draft && ctx.provided_draft);\nconst shouldSimulateFail = Boolean(ctx.should_attempt_draft && !skipDraft && !useProvided && ctx.simulate_model_failure);\nconst shouldRequestGeminiWeb = Boolean(ctx.should_attempt_draft && !skipDraft && !useProvided && !shouldSimulateFail && !ctx.use_gemini_web_reply);\nreturn [{ json: Object.assign({}, ctx, {\n  latest_draft_version: latest ? Number(latest.draft_version||0) : 0,\n  latest_draft_hash: latest ? (latest.draft_hash || '') : '',\n  latest_draft_text: latest ? (latest.draft_text || '') : '',\n  next_draft_version: nextVersion,\n  skip_draft: skipDraft,\n  use_provided_draft: useProvided,\n  should_call_model: false,\n  should_request_gemini_web: shouldRequestGeminiWeb,\n  use_gemini_web_reply: Boolean(ctx.use_gemini_web_reply),\n  should_simulate_model_failure: shouldSimulateFail,\n  idea_text: ctx.idea_for_model || ctx.idea_text,\n}) }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code19000000",
+   "name": "Decide ingest path",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2300,
+    1280
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc400000000",
+       "leftValue": "={{ $json.should_request_gemini_web }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if4000000000",
+   "name": "Need Gemini web request?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    3140,
+    760
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst ctx = $input.first().json;\nfunction safeId(v) {\n  return String(v || 'unknown').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || 'unknown';\n}\nconst prompt = [\n  '你係「人生指數計劃」嘅文案助手。根據下面嘅主意，同時寫 Facebook 同 Threads 兩個版本。',\n  '用書面粵語，短，把概念寫成生活故事而唔係乾嘅理論。',\n  '只可以用主意入面已經有嘅事實；唔好虛構個人經歷、價錢、數據或故事。',\n  '唔好寫泛泛嘅賺錢、推銷、副業、賣嘢、二手買賣。',\n  '措辭硬規則一：唔好用「唔係A，而係B」呢種對比句式。',\n  '措辭硬規則二：唔好用「將X交畀Y，專心享受Z」呢種收尾；收尾要平實，講下一步動作或者一個具體結果。',\n  '措辭硬規則三：唔好遞進排比，唔好由A排到B再到C甚至D咁一路排落去。',\n  '措辭硬規則四：句長要自然參差，唔好每段都係整齊三句。',\n  '措辭硬規則五：唔好自創口號式引號詞（例如「計數大戰」呢種）。'\n  '措辭硬規則六：唔好戲劇化或者恐嚇開場（例如「最怕…」呢類）。'\n  '措辭硬規則七：唔好冇數字支撐嘅空泛承諾（輕鬆、一鍵搞掂、從此唔使煩）。'\n  'Tone 釘死：人設係一個識計數嘅朋友平實講解，唔係市場部唔係 KOL；用「你」直接同讀者講嘢；溫和務實，零誇張零恐嚇。'\n  'Tone 釘死：短句為主，一句一個意思；短段落，一段一個重點，段與段句數唔好一樣；感嘆號全篇最多 1 個，唔用連環問號。'\n  'Tone 釘死：emoji 如要用，全篇最多 1-2 個，只放句尾或收尾行；收尾平實講下一步動作或者一個具體結果，講完就停。'\n  'DO：數字照抄，例如 $101除3、2:1:1 權重、四捨五入到仙 — 數字係文案嘅骨。'\n  'DO：有出處就寫出處（例如 ihatemoney）；每篇至少一個真實場景（食飯夾錢、旅行分帳）。'\n  'DO：列功能揀 2 個最有代表性嘅情景直接列，唔排比；收尾用動詞開頭講讀者下一步。'\n  '少用 hashtag。不要商業 CTA。簽名係人生指數計劃。',\n  '如果素材標明 EXAMPLE_FIXTURE，只可以當測試稿，唔好當成真實生活。',\n  '只輸出 JSON，格式：{\"facebook\":\"...\",\"threads\":\"...\"}，不要加其他文字。',\n  '',\n  '主意（只可以用呢度已經有嘅事實，唔好加戲）：',\n  '---',\n  String(ctx.idea_text || ''),\n  '---',\n].join('\\n');\nconst sid = safeId(ctx.source_id);\nconst request = {\n  contract_version: '1',\n  kind: 'gemini_web_draft_request',\n  source_id: ctx.source_id,\n  content_hash: ctx.content_hash || '',\n  group_name: ctx.group_name || '每週出文（FB / IG / Threads）',\n  brand: '人生指數計劃',\n  idea_text: ctx.idea_text || '',\n  channels: ctx.channels || 'facebook,threads',\n  is_example: Boolean(ctx.is_example),\n  account: 'arrowoodkolias@gmail.com',\n  gemini_url: 'https://gemini.google.com/',\n  prompt,\n  expected_output: { facebook: 'string', threads: 'string' },\n  reply_drop_path: '/files/gemini-replies/' + sid + '.json',\n  ingest_trigger: 'Ingest Gemini web draft (manual or inactive loopback webhook life-index/gemini-web-draft)',\n};\nreturn [{ json: Object.assign({}, ctx, {\n  prompt_text: prompt,\n  request_json: JSON.stringify(request, null, 2),\n  request_filename: sid + '.json',\n  prompt_filename: sid + '.prompt.txt',\n  request_path: '/files/gemini-requests/' + sid + '.json',\n  prompt_path: '/files/gemini-requests/' + sid + '.prompt.txt',\n  reply_path_expected: '/files/gemini-replies/' + sid + '.json',\n}) }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code16000000",
+   "name": "Prepare Gemini web request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3420,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "toText",
+    "sourceProperty": "request_json",
+    "options": {
+     "fileName": "={{ $json.request_filename }}",
+     "encoding": "utf8"
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-ctf100000000",
+   "name": "Convert request JSON",
+   "type": "n8n-nodes-base.convertToFile",
+   "typeVersion": 1.2,
+   "position": [
+    3700,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "write",
+    "fileName": "={{ $('Prepare Gemini web request').item.json.request_path }}",
+    "dataPropertyName": "data",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-rwf100000000",
+   "name": "Write Gemini web request",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1.1,
+   "position": [
+    3980,
+    520
+   ],
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "operation": "toText",
+    "sourceProperty": "prompt_text",
+    "options": {
+     "fileName": "={{ $('Prepare Gemini web request').item.json.prompt_filename }}",
+     "encoding": "utf8"
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-ctf200000000",
+   "name": "Convert prompt text",
+   "type": "n8n-nodes-base.convertToFile",
+   "typeVersion": 1.2,
+   "position": [
+    4260,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "write",
+    "fileName": "={{ $('Prepare Gemini web request').item.json.prompt_path }}",
+    "dataPropertyName": "data",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-rwf200000000",
+   "name": "Write Gemini web prompt",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1.1,
+   "position": [
+    4540,
+    520
+   ],
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "\nfunction tryNode(name) {\n  try { return $(name).first().json; } catch (e) { return null; }\n}\nconst incoming = $input.first() ? $input.first().json : {};\nconst ctx = Object.assign({},\n  tryNode('Decide draft path') || {},\n  tryNode('Decide ingest path') || {},\n  tryNode('Prepare Gemini web request') || {},\n  incoming || {}\n);\nconst httpItems = $input.all();\nconst http = httpItems[0] ? httpItems[0].json : {};\nlet modelStatus = 'not_attempted';\nlet modelDetail = '';\nlet draftText = '';\nlet draftSource = '';\nlet facebookText = '';\nlet threadsText = '';\n\nfunction blob(obj) {\n  try { return JSON.stringify(obj) || ''; } catch (e) { return String(obj || ''); }\n}\nfunction isUnauthorized(obj) {\n  const s = blob(obj).toLowerCase();\n  return s.includes('unauthorized') || s.includes('\"status\":401') || /\\b401\\b/.test(s) || s.includes('api key');\n}\nfunction isMissingCredential(obj) {\n  const s = blob(obj).toLowerCase();\n  return s.includes('credential') && (s.includes('missing') || s.includes('not provided') || s.includes('could not') || s.includes('no credential') || s.includes('must be') || s.includes('required') || s.includes('not set') || s.includes('unset') || s.includes('does not exist') || s.includes('none'));\n}\nfunction isNetworkFail(obj) {\n  const s = blob(obj).toLowerCase();\n  return s.includes('econnrefused') || s.includes('etimedout') || s.includes('enotfound') || s.includes('ehostunreach');\n}\nfunction extractRawText(obj) {\n  if (!obj || typeof obj !== 'object') return typeof obj === 'string' ? obj : '';\n  const candidates = [\n    obj.content, obj.text, obj.output, obj.mergedResponse, obj.response,\n    obj.choices && obj.choices[0] && obj.choices[0].message && obj.choices[0].message.content,\n  ];\n  for (const c of candidates) {\n    if (typeof c === 'string' && c.trim()) return c.trim();\n  }\n  const parts = obj.candidates && obj.candidates[0] && obj.candidates[0].content && obj.candidates[0].content.parts;\n  if (Array.isArray(parts)) {\n    const t = parts.map((p) => (p && p.text) ? p.text : '').join('').trim();\n    if (t) return t;\n  }\n  return '';\n}\nfunction parsePair(text, obj) {\n  let fb = '';\n  let th = '';\n  if (obj && typeof obj === 'object') {\n    fb = String(obj.facebook || obj.facebook_text || obj.fb || '').trim();\n    th = String(obj.threads || obj.threads_text || '').trim();\n  }\n  let raw = String(text || '').trim();\n  if ((!fb || !th) && raw) {\n    let parsed = null;\n    const fence = raw.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\n    const candidate = fence ? fence[1] : raw;\n    try { parsed = JSON.parse(candidate); } catch (e) {\n      const loose = candidate.match(/\\{[\\s\\S]*\\}/);\n      if (loose) { try { parsed = JSON.parse(loose[0]); } catch (e2) { parsed = null; } }\n    }\n    if (parsed && typeof parsed === 'object') {\n      fb = fb || String(parsed.facebook || parsed.facebook_text || parsed.fb || '').trim();\n      th = th || String(parsed.threads || parsed.threads_text || '').trim();\n    }\n    const mFb = raw.match(/【\\s*Facebook\\s*】\\s*([\\s\\S]*?)(?=【\\s*Threads\\s*】|$)/i);\n    const mTh = raw.match(/【\\s*Threads\\s*】\\s*([\\s\\S]*)$/i);\n    if (mFb && !fb) fb = mFb[1].trim();\n    if (mTh && !th) th = mTh[1].trim();\n  }\n  if (!fb && !th && raw) {\n    fb = raw;\n    th = raw;\n  }\n  return { facebook: fb, threads: th };\n}\nfunction formatPair(fb, th, fallback) {\n  if (fb && th) {\n    if (fb === th) return fb;\n    return '【Facebook】\\n' + fb + '\\n\\n【Threads】\\n' + th;\n  }\n  return String(fallback || fb || th || '');\n}\n\nif (ctx.skip_draft) {\n  modelStatus = 'skipped_duplicate';\n  modelDetail = 'duplicate source_id and unchanged content_hash; existing draft kept';\n  draftText = ctx.latest_draft_text || '';\n  const kept = parsePair(draftText, null);\n  facebookText = kept.facebook;\n  threadsText = kept.threads;\n  draftSource = 'existing';\n} else if (ctx.use_provided_draft) {\n  modelStatus = 'skipped_example_fixture';\n  modelDetail = 'EXAMPLE fixture supplied provided_draft; not a live model result';\n  const pair = parsePair(ctx.provided_draft, null);\n  facebookText = pair.facebook;\n  threadsText = pair.threads;\n  draftText = formatPair(pair.facebook, pair.threads, ctx.provided_draft);\n  draftSource = 'example_fixture';\n} else if (ctx.should_simulate_model_failure) {\n  modelStatus = 'failed_simulated';\n  modelDetail = 'simulate_model_failure=true (EXAMPLE path)';\n  draftSource = 'none';\n} else if (ctx.use_gemini_web_reply) {\n  const pair = parsePair(ctx.reply_raw_text || '', {\n    facebook: ctx.reply_facebook,\n    threads: ctx.reply_threads,\n  });\n  if (pair.facebook || pair.threads) {\n    modelStatus = 'ok';\n    modelDetail = 'Gemini web draft ingested for arrowoodkolias@gmail.com. Official n8n Gemini API node was not used. Hermes was not used.';\n    facebookText = pair.facebook;\n    threadsText = pair.threads;\n    draftText = formatPair(pair.facebook, pair.threads, ctx.reply_raw_text);\n    draftSource = 'gemini_web';\n  } else {\n    modelStatus = 'unavailable_empty_reply';\n    modelDetail = 'Gemini web reply had no Facebook or Threads text.';\n    draftSource = 'none';\n  }\n} else if (ctx.should_request_gemini_web) {\n  modelStatus = 'awaiting_gemini_web';\n  modelDetail = 'Draft request prepared for the Gemini web app (gemini.google.com) signed in as arrowoodkolias@gmail.com. Official n8n Gemini API node is not used. Hermes / llama-server on 127.0.0.1:8001 is not used. Paste the prompt in Gemini web, then ingest the reply via Manual Trigger “Ingest Gemini web draft” or a file drop in local-files/gemini-replies/.';\n  draftSource = 'none';\n} else {\n  modelStatus = 'awaiting_draft_input';\n  modelDetail = 'No fixture draft and no Gemini web reply yet. Official n8n Gemini API node is not used. Hermes is not used.';\n  draftSource = 'none';\n}\n\nconst crypto = require('crypto');\nfunction makeDraftHash(sourceId, version, body) {\n  if (!body) return '';\n  return crypto.createHash('sha256').update(['draft', String(sourceId), String(version), String(body)].join('::'), 'utf8').digest('hex');\n}\nconst hasNewDraft = Boolean(draftText && !ctx.skip_draft);\nconst draftVersion = ctx.skip_draft ? ctx.latest_draft_version : (hasNewDraft ? ctx.next_draft_version : 0);\nconst draftHash = draftText ? makeDraftHash(ctx.source_id, draftVersion, draftText) : '';\nconst reviewState = !ctx.valid ? 'invalid_intake'\n  : (ctx.skip_draft ? 'awaiting_human_review'\n  : (hasNewDraft ? 'awaiting_human_review'\n  : (modelStatus === 'awaiting_gemini_web' ? 'awaiting_gemini_web_draft' : 'awaiting_draft_input')));\nconst shouldInvalidate = Boolean(hasNewDraft && (ctx.should_invalidate_prior_approval || Number(ctx.latest_draft_version || 0) > 0));\n\nreturn [{ json: Object.assign({}, ctx, {\n  model_status: modelStatus,\n  model_detail: modelDetail,\n  model_connected: modelStatus === 'ok',\n  draft_text: draftText,\n  facebook_text: facebookText,\n  threads_text: threadsText,\n  draft_source: draftSource,\n  draft_hash: draftHash,\n  draft_version: draftVersion,\n  has_new_draft: hasNewDraft,\n  should_invalidate_prior_approval: shouldInvalidate,\n  review_state: reviewState,\n  approval_status: reviewState === 'awaiting_human_review' ? 'pending_human_review' : 'not_ready',\n  style_applied: 'cantonese_1to4_lines_real_moments_redlines',\n  superseded: false,\n  publication: { state: 'held_disabled', publish_attempted: false, publish_locked: true },\n}) }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code70000000",
+   "name": "Apply model or fixture draft",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4820,
+    860
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc500000000",
+       "leftValue": "={{ $json.has_new_draft }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-if5000000000",
+   "name": "Insert new draft?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    5100,
+    860
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst j = $input.first().json;\nreturn [{ json: {\n  source_id: j.source_id,\n  draft_version: j.draft_version,\n  draft_text: j.draft_text,\n  draft_hash: j.draft_hash,\n  draft_source: j.draft_source,\n  model_status: j.model_status,\n  model_detail: String(j.model_detail || '').slice(0, 900),\n  is_example: Boolean(j.is_example),\n  style_applied: j.style_applied,\n  superseded: false,\n} }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code80000000",
+   "name": "Prepare draft row",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    5380,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_drafts"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Apply model or fixture draft').item.json.source_id }}"
+      },
+      {
+       "keyName": "superseded",
+       "condition": "isFalse"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "superseded": true
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_text",
+       "displayName": "draft_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_source",
+       "displayName": "draft_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_status",
+       "displayName": "model_status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_detail",
+       "displayName": "model_detail",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "style_applied",
+       "displayName": "style_applied",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "superseded",
+       "displayName": "superseded",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtf200000000",
+   "name": "Supersede older drafts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    5660,
+    520
+   ],
+   "alwaysOutputData": true,
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_reviews"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Apply model or fixture draft').item.json.source_id }}"
+      },
+      {
+       "keyName": "active_approval",
+       "condition": "isTrue"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "active_approval": false
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "decision",
+       "displayName": "decision",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "comment",
+       "displayName": "comment",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "revised_draft",
+       "displayName": "revised_draft",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "review_key",
+       "displayName": "review_key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "active_approval",
+       "displayName": "active_approval",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_execution_id",
+       "displayName": "reviewer_execution_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "reviewer_source",
+       "displayName": "reviewer_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtf210000000",
+   "name": "Clear prior intake approvals",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    5940,
+    520
+   ],
+   "alwaysOutputData": true,
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_publish_queue"
+    },
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "source_id",
+       "condition": "eq",
+       "keyValue": "={{ $('Apply model or fixture draft').item.json.source_id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "queue_state": "invalidated",
+      "publish_attempted": false,
+      "publish_locked": true,
+      "lock_reason": "held item invalidated because the idea or draft changed"
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "queue_state",
+       "displayName": "queue_state",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_attempted",
+       "displayName": "publish_attempted",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "publish_locked",
+       "displayName": "publish_locked",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "channels",
+       "displayName": "channels",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "approved_text",
+       "displayName": "approved_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "lock_reason",
+       "displayName": "lock_reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dtf220000000",
+   "name": "Invalidate held queue after change",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    6220,
+    520
+   ],
+   "alwaysOutputData": true,
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "insert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "name",
+     "value": "life_index_drafts"
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "source_id": "={{ $('Prepare draft row').item.json.source_id }}",
+      "draft_version": "={{ $('Prepare draft row').item.json.draft_version }}",
+      "draft_text": "={{ $('Prepare draft row').item.json.draft_text }}",
+      "draft_hash": "={{ $('Prepare draft row').item.json.draft_hash }}",
+      "draft_source": "={{ $('Prepare draft row').item.json.draft_source }}",
+      "model_status": "={{ $('Prepare draft row').item.json.model_status }}",
+      "model_detail": "={{ $('Prepare draft row').item.json.model_detail }}",
+      "is_example": "={{ $('Prepare draft row').item.json.is_example }}",
+      "style_applied": "={{ $('Prepare draft row').item.json.style_applied }}",
+      "superseded": "={{ $('Prepare draft row').item.json.superseded }}"
+     },
+     "schema": [
+      {
+       "id": "source_id",
+       "displayName": "source_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_version",
+       "displayName": "draft_version",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_text",
+       "displayName": "draft_text",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_hash",
+       "displayName": "draft_hash",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "draft_source",
+       "displayName": "draft_source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_status",
+       "displayName": "model_status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "model_detail",
+       "displayName": "model_detail",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "is_example",
+       "displayName": "is_example",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "style_applied",
+       "displayName": "style_applied",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "superseded",
+       "displayName": "superseded",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-dti200000000",
+   "name": "Insert draft",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    6500,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst applied = $('Apply model or fixture draft').first().json;\nconst draftRow = $('Prepare draft row').first().json;\nconst j = Object.assign({}, applied, draftRow);\nfunction safeId(v) {\n  return String(v || 'unknown').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || 'unknown';\n}\nconst sid = safeId(j.source_id);\nconst packet = {\n  contract_version: '1',\n  kind: 'human_review_packet',\n  delivery: 'local_file_only_not_sent',\n  intended_later_channel: 'telegram',\n  source_id: j.source_id,\n  group_name: j.group_name || '每週出文（FB / IG / Threads）',\n  idea_text: j.idea_text || '',\n  facebook: j.facebook_text || '',\n  threads: j.threads_text || '',\n  draft_text: j.draft_text || '',\n  draft_version: j.draft_version || 0,\n  is_example: Boolean(j.is_example),\n  publish_locked: true,\n  instruction: 'Reply later with approved, rejected, or revision_requested. Do not send this packet now.',\n};\nconst message = [\n  '【審批】人生指數計劃（未送出）',\n  'source_id: ' + String(j.source_id || ''),\n  '【構思】',\n  String(j.idea_text || ''),\n  '【Facebook】',\n  String(j.facebook_text || ''),\n  '【Threads】',\n  String(j.threads_text || ''),\n  '回覆：approved / rejected <原因> / revision_requested <意見>，可附修改稿。',\n].join('\\n');\nreturn [{ json: Object.assign({}, j, {\n  review_packet: packet,\n  review_packet_text: message,\n  review_packet_json: JSON.stringify(packet, null, 2),\n  review_packet_path: '/files/review-outbox/' + sid + '.json',\n  review_packet_filename: sid + '.json',\n}) }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code26000000",
+   "name": "Prepare human review packet",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    6780,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "toText",
+    "sourceProperty": "review_packet_json",
+    "options": {
+     "fileName": "={{ $json.review_packet_filename }}",
+     "encoding": "utf8"
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-ctf300000000",
+   "name": "Convert review packet",
+   "type": "n8n-nodes-base.convertToFile",
+   "typeVersion": 1.2,
+   "position": [
+    7060,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "write",
+    "fileName": "={{ $('Prepare human review packet').item.json.review_packet_path }}",
+    "dataPropertyName": "data",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-rwf300000000",
+   "name": "Write human review packet",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1.1,
+   "position": [
+    7340,
+    640
+   ],
+   "continueOnFail": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst applied = $('Apply model or fixture draft').first().json;\nlet inserted = null;\ntry { inserted = $input.first().json; } catch (e) { inserted = null; }\nconst j = applied;\nconst out = {\n  workflow: 'Life Index — idea intake to held queue (publish locked)',\n  review_state: j.review_state,\n  approval_status: j.approval_status,\n  source_id: j.source_id,\n  source: j.source,\n  group_name: j.group_name,\n  idea_text: j.idea_text,\n  content_hash: j.content_hash,\n  is_example: Boolean(j.is_example),\n  duplicate: Boolean(j.duplicate),\n  intake_status: j.intake_status,\n  draft_version: j.draft_version,\n  draft_hash: j.draft_hash,\n  draft_text: j.draft_text,\n  facebook_text: j.facebook_text || '',\n  threads_text: j.threads_text || '',\n  draft_source: j.draft_source,\n  model_status: j.model_status,\n  model_detail: j.model_detail,\n  muse_connected: false,\n  model_connected: Boolean(j.model_connected),\n  approval_store: 'n8n_data_table:life_index_reviews',\n  intake_store: 'n8n_data_table:life_index_intakes',\n  draft_store: 'n8n_data_table:life_index_drafts',\n  idempotency_scope: 'durable_source_id_and_content_hash',\n  publication: {\n    state: 'held_disabled',\n    publish_attempted: false,\n    publish_locked: true,\n    lock_reason: 'real social publishing is disabled until explicitly approved later',\n  },\n  missing_fields: j.missing_fields || '',\n  valid: j.valid,\n  muse_transport: j.muse_transport || 'manual_or_file_standin',\n  muse_transport_note: j.muse_transport_note || '',\n  model_endpoint: j.model_endpoint || 'gemini_web_file_or_webhook',\n  model_alias: j.model_alias || 'gemini.google.com web app',\n  model_account_intended: j.model_account_intended || 'arrowoodkolias@gmail.com',\n  gemini_request_path: j.request_path || '',\n  gemini_prompt_path: j.prompt_path || '',\n  gemini_reply_path_expected: j.reply_path_expected || '',\n  gemini_prompt_text: j.prompt_text || '',\n  review_packet: j.review_packet || null,\n  review_packet_path: j.review_packet_path || '',\n};\nreturn [{ json: out }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code90000000",
+   "name": "Intake result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    7620,
+    860
+   ]
+  }
+ ],
+ "connections": {
+  "Manual idea intake (stand-in)": {
+   "main": [
+    [
+     {
+      "node": "Normalize intake",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Webhook idea intake (inactive)": {
+   "main": [
+    [
+     {
+      "node": "Normalize intake",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ingest Gemini web draft": {
+   "main": [
+    [
+     {
+      "node": "Normalize Gemini web reply",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Webhook Gemini web draft (inactive)": {
+   "main": [
+    [
+     {
+      "node": "Normalize Gemini web reply",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Normalize intake": {
+   "main": [
+    [
+     {
+      "node": "Intake valid?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Intake valid?": {
+   "main": [
+    [
+     {
+      "node": "Get existing intake",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Invalid intake result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Normalize Gemini web reply": {
+   "main": [
+    [
+     {
+      "node": "Gemini reply valid?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Gemini reply valid?": {
+   "main": [
+    [
+     {
+      "node": "Get intake for Gemini reply",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Invalid Gemini web reply",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get existing intake": {
+   "main": [
+    [
+     {
+      "node": "Classify new or duplicate",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Classify new or duplicate": {
+   "main": [
+    [
+     {
+      "node": "Need upsert intake?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Need upsert intake?": {
+   "main": [
+    [
+     {
+      "node": "Prepare intake row",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Get existing drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare intake row": {
+   "main": [
+    [
+     {
+      "node": "Upsert intake",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Upsert intake": {
+   "main": [
+    [
+     {
+      "node": "Get existing drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get existing drafts": {
+   "main": [
+    [
+     {
+      "node": "Decide draft path",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Decide draft path": {
+   "main": [
+    [
+     {
+      "node": "Need Gemini web request?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Need Gemini web request?": {
+   "main": [
+    [
+     {
+      "node": "Prepare Gemini web request",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Apply model or fixture draft",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare Gemini web request": {
+   "main": [
+    [
+     {
+      "node": "Convert request JSON",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Convert prompt text",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Convert request JSON": {
+   "main": [
+    [
+     {
+      "node": "Write Gemini web request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write Gemini web request": {
+   "main": [
+    []
+   ]
+  },
+  "Convert prompt text": {
+   "main": [
+    [
+     {
+      "node": "Write Gemini web prompt",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write Gemini web prompt": {
+   "main": [
+    [
+     {
+      "node": "Apply model or fixture draft",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get intake for Gemini reply": {
+   "main": [
+    [
+     {
+      "node": "Build ingest context",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build ingest context": {
+   "main": [
+    [
+     {
+      "node": "Ingest intake found?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ingest intake found?": {
+   "main": [
+    [
+     {
+      "node": "Get drafts for ingest",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Invalid Gemini web reply",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get drafts for ingest": {
+   "main": [
+    [
+     {
+      "node": "Decide ingest path",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Decide ingest path": {
+   "main": [
+    [
+     {
+      "node": "Apply model or fixture draft",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Apply model or fixture draft": {
+   "main": [
+    [
+     {
+      "node": "Insert new draft?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insert new draft?": {
+   "main": [
+    [
+     {
+      "node": "Prepare draft row",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Intake result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare draft row": {
+   "main": [
+    [
+     {
+      "node": "Supersede older drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Supersede older drafts": {
+   "main": [
+    [
+     {
+      "node": "Clear prior intake approvals",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Clear prior intake approvals": {
+   "main": [
+    [
+     {
+      "node": "Invalidate held queue after change",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Invalidate held queue after change": {
+   "main": [
+    [
+     {
+      "node": "Insert draft",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insert draft": {
+   "main": [
+    [
+     {
+      "node": "Prepare human review packet",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare human review packet": {
+   "main": [
+    [
+     {
+      "node": "Convert review packet",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Convert review packet": {
+   "main": [
+    [
+     {
+      "node": "Write human review packet",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write human review packet": {
+   "main": [
+    [
+     {
+      "node": "Intake result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Hong_Kong",
+  "availableInMCP": false,
+  "callerPolicy": "workflowsFromSameOwner",
+  "binaryMode": "separate"
+ }
+}

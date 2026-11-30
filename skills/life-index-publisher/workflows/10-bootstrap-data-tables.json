@@ -1,0 +1,388 @@
+{
+ "name": "Life Index — bootstrap data tables",
+ "nodes": [
+  {
+   "parameters": {
+    "content": "# Life Index — bootstrap data tables\n\nCreates (or reuses) the four project-scoped n8n Data Tables used by intake and review.\nSafe to run more than once (`Reuse Existing Tables`). No publishing.\nRun this once before intake/review. Tables appear under the project's Data tables tab.",
+    "height": 260,
+    "width": 560,
+    "color": 7
+   },
+   "id": "a11e0000-1dea-4000-8000-st1000000000",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "parameters": {},
+   "id": "a11e0000-1dea-4000-8000-man100000000",
+   "name": "Manual Trigger",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    240,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "life-index/bootstrap",
+    "responseMode": "lastNode",
+    "options": {}
+   },
+   "id": "a11e0000-1dea-4000-8000-wh1000000000",
+   "name": "Webhook",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2.1,
+   "position": [
+    240,
+    620
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "table",
+    "operation": "create",
+    "tableName": "life_index_intakes",
+    "columns": {
+     "column": [
+      {
+       "name": "source_id",
+       "type": "string"
+      },
+      {
+       "name": "source",
+       "type": "string"
+      },
+      {
+       "name": "group_name",
+       "type": "string"
+      },
+      {
+       "name": "idea_text",
+       "type": "string"
+      },
+      {
+       "name": "content_hash",
+       "type": "string"
+      },
+      {
+       "name": "channels",
+       "type": "string"
+      },
+      {
+       "name": "is_example",
+       "type": "boolean"
+      },
+      {
+       "name": "intake_status",
+       "type": "string"
+      },
+      {
+       "name": "raw_payload_object",
+       "type": "string"
+      },
+      {
+       "name": "last_event",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {
+     "createIfNotExists": true
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-dtc100000000",
+   "name": "Create intakes table",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    500,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "table",
+    "operation": "create",
+    "tableName": "life_index_drafts",
+    "columns": {
+     "column": [
+      {
+       "name": "source_id",
+       "type": "string"
+      },
+      {
+       "name": "draft_version",
+       "type": "number"
+      },
+      {
+       "name": "draft_text",
+       "type": "string"
+      },
+      {
+       "name": "draft_hash",
+       "type": "string"
+      },
+      {
+       "name": "draft_source",
+       "type": "string"
+      },
+      {
+       "name": "model_status",
+       "type": "string"
+      },
+      {
+       "name": "model_detail",
+       "type": "string"
+      },
+      {
+       "name": "is_example",
+       "type": "boolean"
+      },
+      {
+       "name": "style_applied",
+       "type": "string"
+      },
+      {
+       "name": "superseded",
+       "type": "boolean"
+      }
+     ]
+    },
+    "options": {
+     "createIfNotExists": true
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-dtc200000000",
+   "name": "Create drafts table",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    780,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "table",
+    "operation": "create",
+    "tableName": "life_index_reviews",
+    "columns": {
+     "column": [
+      {
+       "name": "source_id",
+       "type": "string"
+      },
+      {
+       "name": "draft_version",
+       "type": "number"
+      },
+      {
+       "name": "draft_hash",
+       "type": "string"
+      },
+      {
+       "name": "decision",
+       "type": "string"
+      },
+      {
+       "name": "comment",
+       "type": "string"
+      },
+      {
+       "name": "revised_draft",
+       "type": "string"
+      },
+      {
+       "name": "is_example",
+       "type": "boolean"
+      },
+      {
+       "name": "review_key",
+       "type": "string"
+      },
+      {
+       "name": "active_approval",
+       "type": "boolean"
+      },
+      {
+       "name": "reviewer_execution_id",
+       "type": "string"
+      },
+      {
+       "name": "reviewer_source",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {
+     "createIfNotExists": true
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-dtc300000000",
+   "name": "Create reviews table",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1060,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "table",
+    "operation": "create",
+    "tableName": "life_index_publish_queue",
+    "columns": {
+     "column": [
+      {
+       "name": "source_id",
+       "type": "string"
+      },
+      {
+       "name": "draft_version",
+       "type": "number"
+      },
+      {
+       "name": "draft_hash",
+       "type": "string"
+      },
+      {
+       "name": "queue_state",
+       "type": "string"
+      },
+      {
+       "name": "publish_attempted",
+       "type": "boolean"
+      },
+      {
+       "name": "publish_locked",
+       "type": "boolean"
+      },
+      {
+       "name": "channels",
+       "type": "string"
+      },
+      {
+       "name": "approved_text",
+       "type": "string"
+      },
+      {
+       "name": "is_example",
+       "type": "boolean"
+      },
+      {
+       "name": "lock_reason",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {
+     "createIfNotExists": true
+    }
+   },
+   "id": "a11e0000-1dea-4000-8000-dtc400000000",
+   "name": "Create publish queue table",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1340,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst last = $input.first().json;\nreturn [{ json: { ok: true, last_table: last.name || null, last_table_id: last.id || null, reused_or_created: true } }];\n",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "a11e0000-1dea-4000-8000-code10000000",
+   "name": "Bootstrap summary",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1640,
+    400
+   ]
+  }
+ ],
+ "connections": {
+  "Manual Trigger": {
+   "main": [
+    [
+     {
+      "node": "Create intakes table",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Webhook": {
+   "main": [
+    [
+     {
+      "node": "Create intakes table",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create intakes table": {
+   "main": [
+    [
+     {
+      "node": "Create drafts table",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create drafts table": {
+   "main": [
+    [
+     {
+      "node": "Create reviews table",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create reviews table": {
+   "main": [
+    [
+     {
+      "node": "Create publish queue table",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create publish queue table": {
+   "main": [
+    [
+     {
+      "node": "Bootstrap summary",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Hong_Kong",
+  "availableInMCP": false,
+  "callerPolicy": "workflowsFromSameOwner"
+ }
+}
