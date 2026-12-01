@@ -1,0 +1,5 @@
+name: "coupon_expiry"
+title: "優惠券到期提醒"
+description: "記低商戶、面值、到期日同使用條件，按「快到期＋面值大」排優先使用次序，支援出街前按商戶即時查券同到期前 7 日／1 日提醒清單；無寫到期日一律標未列明，絕不猜數。"
+category: "Shopping"
+include_in_prompt: true
