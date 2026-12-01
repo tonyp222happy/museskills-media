@@ -1,0 +1,12 @@
+[
+  {"merchant": "大快活", "title": "午市減 $10 券", "value_hkd": 10, "expiry_date": "2026-11-28", "condition": "滿 HK$50", "source_type": "app"},
+  {"merchant": "大家樂", "title": "早餐減 $5 券", "value_hkd": 5, "expiry_date": "2026-11-27", "condition": "早上11時前", "source_type": "paper"},
+  {"merchant": "超市A", "title": "滿 $200 減 $30", "value_hkd": 30, "expiry_date": "2026-11-30", "condition": "滿 HK$200，特價品除外", "source_type": "paper"},
+  {"merchant": "超市A", "title": "買滿 $100 減 $10", "value_hkd": 10, "expiry_date": "2026-11-30", "condition": "滿 HK$100", "source_type": "app"},
+  {"merchant": "優品360", "title": "會員積分換購券", "value_hkd": 20, "expiry_date": "2026年12月31日", "condition": "會員專用", "source_type": "app"},
+  {"merchant": "咖啡店B", "title": "買一送一券", "value_hkd": 40, "expiry_date": "2026-11-20", "condition": "手調飲品", "source_type": "paper"},
+  {"merchant": "藥妝店C", "title": "全單 9 折", "value_hkd": 25, "expiry_date": "2026-12-15", "condition": "無最低消費", "source_type": "app"},
+  {"merchant": "大快活", "title": "晚市小菜減 $15", "value_hkd": 15, "expiry_date": "2026-12-03", "condition": "滿 HK$80 堂食", "source_type": "paper"},
+  {"merchant": "書店D", "title": "現金禮券", "value_hkd": 50, "expiry_date": null, "condition": "未列明", "source_type": "paper"},
+  {"merchant": "電影院E", "title": "戲票減 $20", "value_hkd": 20, "expiry_date": "02/12/2026", "condition": "正價 2D 戲票", "source_type": "app"}
+]
