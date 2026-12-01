@@ -1,0 +1,5 @@
+name: "scam_check"
+title: "可疑訊息驗真假"
+description: "按香港防騙 6 項檢查清單（# 登記發送人、域名核對、催促手法、索取密碼/OTP/NFC、官方渠道、18222 應對）檢查可疑 SMS／WhatsApp／電郵，輸出風險判斷、逐項原因同安全下一步，唔肯定就講明唔肯定。"
+category: "Safety and daily tools"
+include_in_prompt: true

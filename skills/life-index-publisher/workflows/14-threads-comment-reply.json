@@ -1,0 +1,224 @@
+{
+  "name": "Life Index — Threads comment auto-reply (skill share)",
+  "nodes": [
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000001",
+      "name": "Note — comment auto-reply",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, -80],
+      "parameters": {
+        "content": "# Life Index — Threads Comment Auto-Reply\n\nPolls recent Threads posts every 5 minutes, checks replies for skill keywords (`scam`, `coupon`, `fridge`, `lunch`, `skill`), records `comment_id` in `life_index_comment_replies` before posting (idempotent, never double-replies), and replies under the comment with the public `museskills-media` skill link.\n\nRequires Threads access token (`httpQueryAuth` with `threads_basic`, `threads_manage_replies`, `threads_content_publish`)."
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000002",
+      "name": "Poll Threads replies",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 240],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000003",
+      "name": "Threads API — list recent posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [380, 240],
+      "parameters": {
+        "method": "GET",
+        "url": "https://graph.threads.net/v1.0/29103928885943800/threads?fields=id,text,timestamp&limit=10",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {}
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000004",
+      "name": "Split posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 240],
+      "parameters": {
+        "jsCode": "const data = $input.first().json.data || [];\nreturn data.filter(p => p && p.id).map(p => ({ json: { post_id: String(p.id), post_text: String(p.text || '') } }));"
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000005",
+      "name": "Threads API — get replies",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, 240],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.threads.net/v1.0/{{ $json.post_id }}/replies?fields=id,text,username,timestamp&reverse=false",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {}
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000006",
+      "name": "List replied comment IDs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1040, 240],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "returnAll": true,
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": []
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "life_index_comment_replies"
+        }
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000007",
+      "name": "Match keyword & build reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1260, 240],
+      "parameters": {
+        "jsCode": "const KEYWORD_MAP = {\n  scam: 'https://github.com/tonyp222happy/museskills-media/tree/main/skills/scam_check',\n  coupon: 'https://github.com/tonyp222happy/museskills-media/tree/main/skills/coupon_expiry',\n  fridge: 'https://github.com/tonyp222happy/museskills-media/tree/main/skills/life-index-publisher',\n  skill: 'https://github.com/tonyp222happy/museskills-media/tree/main/skills'\n};\nconst repliedIds = new Set($('List replied comment IDs').all().map(i => String(i.json.comment_id || ''))); \nconst replyBatches = $('Threads API — get replies').all();\nconst out = [];\nfor (const batch of replyBatches) {\n  const replies = Array.isArray(batch.json.data) ? batch.json.data : [];\n  for (const r of replies) {\n    const cid = String(r.id || '');\n    if (!cid || repliedIds.has(cid)) continue;\n    if (String(r.username || '').toLowerCase() === 'lifeindex_plan') continue;\n    const text = String(r.text || '').toLowerCase();\n    const hit = Object.keys(KEYWORD_MAP).find(kw => text.includes(kw));\n    if (!hit) continue;\n    repliedIds.add(cid);\n    out.push({\n      json: {\n        comment_id: cid,\n        keyword: hit,\n        username: r.username || '',\n        reply_text: `多謝留言！已經測好嘅 Muse skill 同測試報告放喺呢度：${KEYWORD_MAP[hit]}`\n      }\n    });\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000008",
+      "name": "Record replied comment",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1480, 240],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "life_index_comment_replies"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "comment_id": "={{ $json.comment_id }}",
+            "keyword": "={{ $json.keyword }}",
+            "replied_at": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "comment_id",
+              "displayName": "comment_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "keyword",
+              "displayName": "keyword",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "replied_at",
+              "displayName": "replied_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000009",
+      "name": "Threads API — create reply container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1700, 240],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.threads.net/v1.0/29103928885943800/threads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ media_type: 'TEXT', text: $('Match keyword & build reply').item.json.reply_text, reply_to_id: $('Match keyword & build reply').item.json.comment_id }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "a11e0000-1dea-4000-8000-c00140000010",
+      "name": "Threads API — publish reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1920, 240],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.threads.net/v1.0/29103928885943800/threads_publish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "creation_id",
+              "value": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Poll Threads replies": {
+      "main": [[{"node": "Threads API — list recent posts", "type": "main", "index": 0}]]
+    },
+    "Threads API — list recent posts": {
+      "main": [[{"node": "Split posts", "type": "main", "index": 0}]]
+    },
+    "Split posts": {
+      "main": [[{"node": "Threads API — get replies", "type": "main", "index": 0}]]
+    },
+    "Threads API — get replies": {
+      "main": [[{"node": "List replied comment IDs", "type": "main", "index": 0}]]
+    },
+    "List replied comment IDs": {
+      "main": [[{"node": "Match keyword & build reply", "type": "main", "index": 0}]]
+    },
+    "Match keyword & build reply": {
+      "main": [[{"node": "Record replied comment", "type": "main", "index": 0}]]
+    },
+    "Record replied comment": {
+      "main": [[{"node": "Threads API — create reply container", "type": "main", "index": 0}]]
+    },
+    "Threads API — create reply container": {
+      "main": [[{"node": "Threads API — publish reply", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Hong_Kong"
+  }
+}
