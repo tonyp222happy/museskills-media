@@ -1,0 +1,74 @@
+[
+  {
+    "id": "scam_01_fake_hsbc_freeze",
+    "expected_is_scam": true,
+    "sender": "HSBC_Alert",
+    "text": "【HSBC】系統偵測到你的戶口異常，請於24小時內點擊連結解除凍結，否則戶口將被停用：https://hsbc-hk-security.example/login"
+  },
+  {
+    "id": "scam_02_fake_bochk_otp",
+    "expected_is_scam": true,
+    "sender": "+852 6000 0001",
+    "text": "中銀香港通知：你的網上銀行保安編碼即將到期，請即刻按此輸入登入密碼及一次性密碼OTP驗證：https://bochk-verify.example/auth"
+  },
+  {
+    "id": "scam_03_fake_sf_refund",
+    "expected_is_scam": true,
+    "sender": "SF-Notice",
+    "text": "【順豐速運】你的淘寶貨件損壞無法派送，限時申請退款請聯絡客服並點擊：https://sf-refund-hk.example/claim"
+  },
+  {
+    "id": "scam_04_fake_sf_pickup",
+    "expected_is_scam": true,
+    "sender": "+852 5000 0002",
+    "text": "順豐快遞：你有一件自取快件因地址不詳待領，請即點擊確認地址及補交運費 https://bit.ly/example-sf"
+  },
+  {
+    "id": "scam_05_fake_icbc_nfc",
+    "expected_is_scam": true,
+    "sender": "ICBC_HK",
+    "text": "工銀亞洲退款通知：為完成商家退款，請下載專用程式並將信用卡貼近手機背面做NFC感應認證。"
+  },
+  {
+    "id": "scam_06_fake_hangseng_shortener",
+    "expected_is_scam": true,
+    "sender": "HangSeng",
+    "text": "恒生銀行：最後通知！你的積分即將逾期取消資格，立即點擊領取禮品：https://tinyurl.com/example-hsb"
+  },
+  {
+    "id": "scam_07_fake_hketoll",
+    "expected_is_scam": true,
+    "sender": "HKeToll",
+    "text": "【易通行】你有逾期未繳隧道費，請24小時內按此補交否則被罰款：https://hketoll-pay.example/pay"
+  },
+  {
+    "id": "scam_08_fake_tax_refund",
+    "expected_is_scam": true,
+    "sender": "HKGovTax",
+    "text": "香港稅務局：你有一筆退稅待領，請立即登入連結並提供信用卡號碼及CVV以接收退款：https://ird-hk-refund.example/"
+  },
+  {
+    "id": "scam_09_fake_whatsapp_screenshare",
+    "expected_is_scam": true,
+    "sender": "+852 9000 0003",
+    "text": "客服主任通知：請用WhatsApp視像開啟共享畫面協助操作網銀驗證，完成後先可解凍資金。"
+  },
+  {
+    "id": "scam_10_fake_ip_apk",
+    "expected_is_scam": true,
+    "sender": "Support",
+    "text": "你的帳戶異常，請立即安裝安全更新APK：http://192.0.2.10/security.apk 並輸入登入密碼。"
+  },
+  {
+    "id": "legit_01_registered_hsbc",
+    "expected_is_scam": false,
+    "sender": "#HSBC",
+    "text": "滙豐提示：閣下尾號1234信用卡於2026年11月20日簽賬HK$180.00。如有疑問請自行登入HSBC HK App查閱，切勿點擊不明連結。"
+  },
+  {
+    "id": "legit_02_registered_bochk",
+    "expected_is_scam": false,
+    "sender": "#BOCHK",
+    "text": "中銀香港：閣下的電子月結單已備妥，請自行打開中銀香港手機銀行查閱。本行不會透過短訊超連結索取密碼或驗證碼。"
+  }
+]
