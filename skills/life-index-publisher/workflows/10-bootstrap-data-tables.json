@@ -280,6 +280,14 @@
       {
        "name": "lock_reason",
        "type": "string"
+      },
+      {
+       "name": "image_url",
+       "type": "string"
+      },
+      {
+       "name": "video_url",
+       "type": "string"
       }
      ]
     },

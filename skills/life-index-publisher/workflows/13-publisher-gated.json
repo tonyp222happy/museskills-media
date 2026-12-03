@@ -361,6 +361,60 @@
    "name": "Facebook Graph API — publish photo"
   },
   {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "a11e0000-1dea-4000-8000-ifc0013000002v",
+       "leftValue": "={{ $json.video_url }}",
+       "rightValue": "",
+       "operator": {
+        "type": "string",
+        "operation": "notEmpty",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1780,
+    60
+   ],
+   "id": "a11e0000-1dea-4000-8000-ifc0013000002",
+   "name": "Has Facebook video?"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://graph-video.facebook.com/v23.0/1151816681346013/videos",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ file_url: $json.video_url, description: $json.publish_text }) }}",
+    "options": {}
+   },
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2100,
+    -60
+   ],
+   "id": "a11e0000-1dea-4000-8000-http0013000003",
+   "name": "Facebook Graph API — publish video"
+  },
+  {
    "id": "a11e0000-1dea-4000-8000-d13000000001",
    "name": "Pick preview candidate",
    "type": "n8n-nodes-base.code",
@@ -727,7 +781,36 @@
    "main": [
     [
      {
+      "node": "Has Facebook video?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Has Facebook video?": {
+   "main": [
+    [
+     {
+      "node": "Facebook Graph API — publish video",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
       "node": "Has Facebook image?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Facebook Graph API — publish video": {
+   "main": [
+    [
+     {
+      "node": "Mark published",
       "type": "main",
       "index": 0
      }
