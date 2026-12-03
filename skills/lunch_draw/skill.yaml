@@ -1,0 +1,5 @@
+name: "lunch_draw"
+title: "搖lunch筒隨機午餐抽籤"
+description: "用食環署公開資料經 CSDI API，喺地址附近隨機抽一間香港持牌餐廳，做法同搖lunch筒 bot 一樣。"
+category: "Travel and local plans"
+include_in_prompt: true

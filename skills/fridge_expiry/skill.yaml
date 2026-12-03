@@ -1,0 +1,5 @@
+name: "fridge_expiry"
+title: "雪櫃食物到期提醒"
+description: "Sort a fridge inventory by expiry date: an eat-first list for items expiring within 7 days, expired items flagged separately and added to the next shopping list, and items with no expiry date listed as unknown, never guessed."
+category: "Lifestyle"
+include_in_prompt: true
